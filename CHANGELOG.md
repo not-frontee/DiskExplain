@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/), versions: [Semantic Versioning](https://semver.org/).
 
+## 2.1.1 — 2026-12-02
+
+### Fixed
+- Comparison with the previous scan: unknown folders are compared only when both scans used the same "unknown" threshold,
+  and a folder that only became smaller than the threshold is no longer listed as gone.
+- `--lang` without a value no longer takes the next option as a language name.
+- With `--no-open` the console no longer says the report was opened in the browser.
+- The report no longer shows an empty "Guess:" line for unknown folders when started with `--no-guess`.
+- The local server no longer spins when Windows refuses new connections.
+- The release checksum file `DiskExplain.exe.sha256` works with `sha256sum -c`.
+
 ## 2.1.0 — 2026-12-02
 
 ### Added
