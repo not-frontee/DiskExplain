@@ -115,7 +115,7 @@ docs/                   скриншоты, демо-отчёт и скрипт,
   cargo run --release -- --check-kb        # база знаний без ошибок?
   cargo test --release                     # тесты
   cargo clippy --release --all-targets     # замечания к коду
-  python docs/make_demo.py                 # пересобрать демо-отчёт
+  cargo run --release --example make_demo  # пересобрать демо-отчёт
   ```
 
 - При каждом push GitHub Actions проверяет базу, прогоняет тесты и сканирует папку. Тег вида `v2.1.0` собирает `DiskExplain.exe` и прикладывает его к черновику релиза.

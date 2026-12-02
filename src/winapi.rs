@@ -79,7 +79,7 @@ pub(crate) fn allocated_size(path: &str) -> Option<u64> {
     }
 }
 
-/// Opens a file, folder or URL with its default handler (like os.startfile).
+/// Opens a file, folder or URL with its default handler.
 pub(crate) fn shell_open(target: &str) -> bool {
     let (op, f) = (wide("open"), wide(target));
     unsafe { ShellExecuteW(0, op.as_ptr(), f.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL) > 32 }
@@ -180,7 +180,7 @@ pub(crate) fn exe_version_info(path: &str) -> HashMap<String, String> {
 
 // ───────────────────── installed programs (registry) ─────────────────────
 
-/// A REG_SZ / REG_EXPAND_SZ value (not expanded, like Python's winreg), or "".
+/// A REG_SZ / REG_EXPAND_SZ value (variables not expanded), or "".
 fn reg_string(key: isize, name: &str) -> String {
     let n = wide(name);
     let (mut typ, mut cb) = (0u32, 0u32);
@@ -236,7 +236,7 @@ pub(crate) fn read_installed_programs() -> Vec<(String, String, String)> {
             let mut cch = name.len() as u32;
             let rc = unsafe { RegEnumKeyExW(root, i, name.as_mut_ptr(), &mut cch, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) };
             if rc != 0 {
-                break; // no more keys (or an error: stop, as Python's EnumKey does)
+                break; // no more keys (or an error: stop)
             }
             let mut kn: Vec<u16> = name[..cch as usize].to_vec();
             kn.push(0);

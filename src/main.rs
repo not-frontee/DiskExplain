@@ -134,7 +134,7 @@ fn normalize_root(arg: &str) -> String {
     if a.ends_with("\\.") {
         a.truncate(a.len() - 1);
     }
-    // like os.path.abspath: relative paths, "." and ".." are resolved
+    // relative paths, "." and ".." are resolved to a full path
     let p = std::path::absolute(&a).unwrap_or_else(|_| PathBuf::from(&a));
     let mut s = p.to_string_lossy().to_string();
     while s.len() > 3 && s.ends_with('\\') {
@@ -198,7 +198,7 @@ fn parse_args(args: &[String]) -> Result<Args, ArgError> {
     let mut i = 0;
     while i < args.len() {
         let s = args[i].as_str();
-        // --opt=value is accepted too, as in argparse
+        // --opt=value is accepted too
         let (name, inline) = match s.split_once('=') {
             Some((n, v)) if s.starts_with("--") => (n, Some(v.to_string())),
             _ => (s, None),
@@ -208,7 +208,7 @@ fn parse_args(args: &[String]) -> Result<Args, ArgError> {
                 return Ok(v.clone());
             }
             i += 1;
-            // like argparse: the next option is not taken as this option's value
+            // the next option is not taken as this option's value
             match args.get(i) {
                 Some(v) if !v.starts_with("--") => Ok(v.clone()),
                 _ => Err(ArgError::NeedsValue(name.to_string())),

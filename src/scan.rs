@@ -137,7 +137,7 @@ impl<'a> Scanner<'a> {
                     let parent = stack.last_mut();
                     self.close(done, parent);
                 }
-                // an error while listing ends the folder, as in the Python version: retrying the
+                // an error while listing ends the folder: retrying the
                 // same failing call could loop forever (e.g. a drive that was unplugged)
                 Some(Ok(de)) => {
                     counter += 1;

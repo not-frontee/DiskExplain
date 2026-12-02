@@ -118,7 +118,7 @@ pub(crate) fn is_translation_key(k: &str) -> bool {
     })
 }
 
-/// The same checks as the Python version's KnowledgeBase._validate.
+/// Checks one entry: id, level, known fields only, required texts, lists of strings, something to match.
 pub(crate) fn validate_entry(e: &Value, seen: &HashSet<String>) -> Result<(), String> {
     let obj = e.as_object().ok_or("entry is not an object")?;
     let id = match e["id"].as_str() {

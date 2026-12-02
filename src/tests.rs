@@ -39,7 +39,7 @@ impl Drop for TempDir {
     }
 }
 
-/// The same artificial folder as the Python tests: typical clutter plus one unknown folder.
+/// An artificial folder with typical clutter plus one unknown folder.
 fn scan_fixture() -> (TempDir, Value, u64) {
     let t = TempDir::new("scan");
     let p = |s: &str| t.0.join(s);
@@ -331,7 +331,7 @@ fn helpers() {
     let a = parse_args(&["D:\\".into(), "--json=x.json".into(), "--no-server".into(), "--unknown-min-gb".into(), "0.5".into()]).unwrap();
     assert_eq!((a.root.as_str(), a.json.as_deref(), a.no_server, a.min_gb), ("D:\\", Some("x.json"), true, 0.5));
     assert!(parse_args(&["--nope".into()]).is_err());
-    // "." and ".." are resolved, like os.path.abspath
+    // "." and ".." are resolved to a full path
     let cwd = std::env::current_dir().unwrap().to_string_lossy().to_string();
     assert_eq!(normalize_root("."), cwd);
     assert_eq!(normalize_root("C:\\Windows\\System32\\.."), "C:\\Windows");

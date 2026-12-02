@@ -18,7 +18,7 @@ WizTree and WinDirStat show *how much* space folders take. DiskExplain tells you
 - 📊 **HTML report** that opens automatically: "you can safely free up ~XX GB", filters, search, "Open in Explorer".
 - 📈 **What changed since the last scan**: what grew, shrank, appeared or disappeared.
 - 🌐 **English and Russian.** The language follows your Windows display language and can be switched in the report with one click.
-- 📦 **One small file.** `DiskExplain.exe` is about 1.3 MB, needs no installation and no Python.
+- 📦 **One small file.** `DiskExplain.exe` is about 1.3 MB, needs no installation and nothing else.
 - 📴 **Works offline.** No data leaves your computer.
 
 ## Quick start

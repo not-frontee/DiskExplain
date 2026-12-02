@@ -1,10 +1,10 @@
-//! Path helpers: normalizing like Python's os.path, wildcards, small text helpers.
+//! Path helpers: normalizing Windows paths, wildcards, small text helpers.
 
 use super::*;
 
 // ───────────────────────────── helpers ─────────────────────────────
 
-/// Like Python's os.path.normcase(os.path.normpath(p)) for Windows paths.
+/// A Windows path in one comparable form: lower case, backslashes, no "\\", "." or "..", no trailing backslash.
 pub(crate) fn norm(p: &str) -> String {
     let s = p.replace('/', "\\").to_lowercase();
     let body = s.strip_prefix(r"\\").unwrap_or(&s); // UNC paths start with a double backslash
@@ -60,7 +60,7 @@ pub(crate) fn parent_of(p: &str) -> Option<&str> {
     Some(&t[..i])
 }
 
-/// `*` and `?` wildcard match (like Python's fnmatch without character classes).
+/// `*` and `?` wildcard match.
 pub(crate) fn wild_match(pat: &str, text: &str) -> bool {
     let p: Vec<char> = pat.chars().collect();
     let t: Vec<char> = text.chars().collect();

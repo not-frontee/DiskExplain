@@ -115,7 +115,7 @@ docs/                   screenshots, demo report and the script that builds them
   cargo run --release -- --check-kb        # is the knowledge base valid?
   cargo test --release                     # tests
   cargo clippy --release --all-targets     # lints
-  python docs/make_demo.py                 # rebuild the demo report
+  cargo run --release --example make_demo  # rebuild the demo report
   ```
 
 - On every push GitHub Actions validates the knowledge base, runs the tests and scans a folder. A tag like `v2.1.0` builds `DiskExplain.exe` and attaches it to a draft release.

@@ -31,7 +31,7 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 ## 2.0.0 — 2026-12-02
 
 ### Changed
-- Rewritten in Rust: one `DiskExplain.exe` of about 1 MB, no Python needed. The knowledge base, languages and report template
+- Rewritten in Rust: one `DiskExplain.exe` of about 1 MB that needs nothing installed. The knowledge base, languages and report template
   are built in; a `knowledge_base.json` or a `lang` folder next to the program overrides them.
 - The same features and the same results as 1.1.2 (checked on a full scan of drive C:).
 
