@@ -2,12 +2,21 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/), versions: [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## 1.1.0 — 2026-12-02
 
-### Planned
-- English interface and knowledge base translation (1.1).
+### Added
+- English interface. The language follows the Windows display language; other languages fall back to English.
+- `--lang auto|en|ru` option and an `EN | RU` switcher in the report (the choice is remembered).
+- English translation of all 361 knowledge base entries, with Windows menu paths as they appear in English Windows.
+- Language files in `lang/`: a new language can be added without changing the code.
+- Separate English and Russian screenshots.
 
-## [1.0.0] — 2026-12-02
+### Changed
+- Knowledge base categories are now language-neutral codes (`system`, `games`, `dev`…).
+- Code comments are in English.
+- `--check-kb` also reports missing translations.
+
+## 1.0.0 — 2026-12-02
 
 First public release.
 

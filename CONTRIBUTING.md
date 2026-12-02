@@ -2,15 +2,13 @@
 
 **English** | [Русский](CONTRIBUTING.ru.md)
 
-The most valuable help is **extending the knowledge base** (`knowledge_base.json`): the more folders the app knows, the fewer "❔ unknown" results everyone gets.
-
-> The knowledge base texts are currently in Russian. Entries written in English are welcome too: they will be kept for the English version planned in 1.1.
+The most valuable help is **extending the knowledge base** (`knowledge_base.json`): the more folders the app knows, the fewer "❔ unknown" results everyone gets. Translations into new languages are very welcome too (see below).
 
 ## Adding a folder
 
 1. Run DiskExplain and find a folder marked ❔ in the report (or one with a wrong description).
 2. Find out which app owns it and the right way to clean it: app settings, official docs or a cleanup command.
-3. Add an entry to `knowledge_base.json` (format in the [README](README.md#extending-the-knowledge-base)). Find a similar entry and put yours next to it.
+3. Add an entry to `knowledge_base.json` (format below). Find a similar entry and put yours next to it.
 4. Check your work:
 
    ```bash
@@ -20,6 +18,51 @@ The most valuable help is **extending the knowledge base** (`knowledge_base.json
 
 5. Open a pull request. Don't want to deal with git? Just open an issue using the "Add a folder to the knowledge base" template.
 
+## Entry format
+
+```json
+{"id": "my_app_cache",
+ "title": "Кэш MyApp",
+ "title_en": "MyApp cache",
+ "category": "programs",
+ "level": "safe",
+ "paths": ["%LOCALAPPDATA%/MyApp/Cache"],
+ "what": "Что это за папка — простыми словами.",
+ "what_en": "What this folder is, in plain words.",
+ "how": "Как правильно её чистить.",
+ "how_en": "The right way to clean it (app settings, a command, etc.)."}
+```
+
+The base language of the knowledge base is Russian (`title`, `what`, `how`); translations go into fields with a language suffix (`title_en`, `what_en`, `how_en`). If you only know English, write the English fields and copy them into the base ones — a maintainer will translate. `--check-kb` lists entries with missing translations.
+
+| Field | Description |
+|---|---|
+| `id` | unique identifier |
+| `title` (+ `title_en`…) | name shown in the report |
+| `category` | category code: `system`, `programs`, `browsers`, `messengers`, `games`, `video`, `personal`, `cloud`, `dev` |
+| `level` | `safe` 🟢, `caution` 🟡 or `danger` 🔴 |
+| `paths` | folders; `*` and the variables `%LOCALAPPDATA%`, `%APPDATA%`, `%TEMP%`, `%WINDIR%`, `%PROGRAMDATA%`, `%PROGRAMFILES%`, `%PROGRAMFILES(X86)%`, `%USERPROFILE%`, `%SYSTEMDRIVE%`, `%PUBLIC%` are allowed |
+| `files` | individual files (for example `%SYSTEMDRIVE%/hiberfil.sys`) |
+| `anywhere` | a folder name or path tail that matches anywhere on the disk (`node_modules`, `steamapps/common`, `* Previews.lrdata`) |
+| `require` | a file that must exist inside (for example `pyvenv.cfg` for `.venv`) |
+| `exclude`, `exclude_contains` | where an `anywhere` rule must not match |
+| `only_unexplained` | a generic rule never overrides a more specific entry higher up the path |
+| `container` | a shared folder (like `Program Files`): subfolders are analyzed separately |
+| `what`, `how` (+ `_en`…) | explanation and cleanup instructions |
+
+The app validates the knowledge base on startup and tells you which entry has a problem.
+
+## Translating into your language
+
+No coding needed:
+
+1. Copy `lang/en.json` to `lang/<code>.json` (for example `lang/de.json`), set `"code"`, `"name"`, `"locale"`, `"decimal"` and `"units"`, then translate the values. Keep the keys and the `{placeholders}` unchanged.
+2. Optionally add `title_<code>`, `what_<code>`, `how_<code>` to knowledge base entries. Missing ones fall back to English.
+3. Write Windows menu paths the way they look in Windows in your language (for example *Einstellungen → System → Speicher*).
+4. Run the tests: they check that your file has all keys and placeholders.
+
+The new language is picked automatically on Windows in that language and appears in the report's language switcher.
+
 ## Rules for entries
 
 - **No personal paths.** Use variables only: `%USERPROFILE%`, `%LOCALAPPDATA%`, `%APPDATA%`, `%PROGRAMFILES%`… Write paths with `/`.
@@ -28,8 +71,35 @@ The most valuable help is **extending the knowledge base** (`knowledge_base.json
 - **Write in plain language** for people who are not computer experts.
 - Make generic `anywhere` rules as precise as possible: use `require` (a marker file inside) and `exclude` so they do not hit unrelated folders with the same name.
 
+## How the app works
+
+1. **Scan.** The disk is walked with `os.scandir`. Junctions are not followed, cloud-only OneDrive files are not counted, and for compressed/sparse files (`.vhdx` etc.) the real on-disk size is used.
+2. **Match.** Every folder is compared with `knowledge_base.json`. Paths use Windows variables, so they work for any user.
+3. **Unknowns.** Anything over 1 GB that is not in the base is marked ❔; the app collects clues from the registry, `.exe` version info, file types and location.
+4. **Report.** Totals never count nested folders twice. "Open in Explorer" works through a local server on `127.0.0.1` with a random token and can only open folders listed in the report.
+
+## Project structure
+
+```
+diskexplain.py          the app (scanner, guesser, report, local server)
+knowledge_base.json     knowledge base
+lang/                   interface languages (ru.json, en.json)
+DiskExplain.bat         double-click launcher
+tests/                  tests (unittest)
+docs/                   screenshot, demo report and the script that builds them
+.github/                CI checks and issue / pull request templates
+```
+
 ## Code
 
 - Python standard library only, compatible with Python 3.8+.
 - The app **never deletes anything**. This is the core principle of the project.
-- Run the tests before opening a pull request; GitHub Actions also runs them on Python 3.8, 3.12 and 3.13.
+- Useful commands:
+
+  ```bash
+  python diskexplain.py --check-kb              # is the knowledge base valid?
+  python -m unittest discover -s tests -v       # tests
+  python docs/make_demo.py                      # rebuild the demo report
+  ```
+
+- On every push GitHub Actions validates the knowledge base and runs the tests on Python 3.8, 3.12 and 3.13.
