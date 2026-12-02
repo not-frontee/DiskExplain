@@ -40,7 +40,10 @@ h2{font-size:17px;font-weight:620;margin:0 0 10px}
 .start ol{margin:0;padding-left:22px}
 .start li{margin:6px 0}
 .start li b{font-variant-numeric:tabular-nums}
-.start .how{color:var(--muted);font-size:13.5px;white-space:pre-line}
+.start .how{color:var(--muted);font-size:13.5px;white-space:pre-line;margin:2px 0 6px}
+.start summary{cursor:pointer} .start summary:hover{color:var(--accent)}
+.start .tip{margin:0 0 6px}
+details.more summary{cursor:pointer;color:var(--accent);font-size:13.5px;margin:4px 0 0 20px}
 .controls{position:sticky;top:0;z-index:5;background:rgba(15,17,21,.94);backdrop-filter:blur(6px);padding:12px 0;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .chip{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:999px;padding:6px 12px;font:inherit;font-size:13.5px;cursor:pointer}
 .chip[aria-pressed=true]{background:#263041;border-color:var(--accent)}
@@ -208,9 +211,9 @@ function header(){
 function startBlock(){
   const top = D.groups.filter(g => g.level==='safe' && !g.inaccessible).sort((a,b) => b.excl-a.excl).slice(0,6).filter(g => g.excl >= 50*MB);
   if (!top.length) return '';
-  return `<section class="block start"><h2>${R('start_title')}</h2><ol>${
-    top.map(g => `<li><b>${fmt(g.excl)}</b> — ${esc(titleOf(g))}<div class="how">${esc(tx(g.how))}</div></li>`).join('')}</ol>
-  <div class="extra">${R('start_tip')}</div></section>`;
+  // one line per item; the instructions open on click (they are also in each card below)
+  return `<section class="block start"><h2>${R('start_title')}</h2><div class="extra tip">${R('start_tip')}</div><ol>${
+    top.map(g => `<li><details><summary><b>${fmt(g.excl)}</b> — ${esc(titleOf(g))}</summary><div class="how">${esc(tx(g.how))}</div></details></li>`).join('')}</ol></section>`;
 }
 
 function sinceBlock(){
@@ -218,16 +221,18 @@ function sinceBlock(){
   const BIG = 100*MB, rows = [];
   for (const g of D.groups){
     if (!hasPrev(g)) continue;
-    if (g.prev === null){ if (g.size >= BIG) rows.push({d:g.size, title:titleOf(g), label:R('since_new'), cls:'new', size:g.size}); continue; }
+    if (g.prev === null){ if (g.size >= BIG) rows.push({d:g.size, title:titleOf(g), note:R('since_new'), cls:'new'}); continue; }
     const d = g.size - g.prev;
-    if (Math.abs(d) >= BIG) rows.push({d, title:titleOf(g), label:R(d > 0 ? 'since_grew' : 'since_shrank'), cls:d > 0 ? 'up' : 'down', size:g.size});
+    if (Math.abs(d) >= BIG) rows.push({d, title:titleOf(g), note:R('since_now',{size:fmt(g.size)}), cls:d > 0 ? 'up' : 'down'});
   }
   for (const g of (D.gone || [])){
-    if ((g.size || 0) >= BIG) rows.push({d:-g.size, title:tx(g.title) + (String(g.key).startsWith('container:') ? R('other_suffix') : ''), label:R('since_gone'), cls:'gone', size:null, was:g.size});
+    if ((g.size || 0) >= BIG) rows.push({d:-g.size, title:tx(g.title) + (String(g.key).startsWith('container:') ? R('other_suffix') : ''), note:R('since_gone'), cls:'gone'});
   }
   rows.sort((a,b) => Math.abs(b.d) - Math.abs(a.d));
-  const body = rows.length ? `<ul>${rows.slice(0,10).map(r => `<li><b class="delta ${r.cls}">${esc(fmtDelta(r.d))}</b> — ${esc(r.title)} <span class="dim">(${esc(r.label)}${
-      r.size != null ? ', '+esc(R('since_now',{size:fmt(r.size)})) : ', '+esc(R('since_was',{size:fmt(r.was)}))})</span></li>`).join('')}</ul>`
+  const SHOWN = 5, li = r => `<li><b class="delta ${r.cls}">${esc(fmtDelta(r.d))}</b> — ${esc(r.title)} <span class="dim">(${esc(r.note)})</span></li>`;
+  const rest = rows.slice(SHOWN, 15);
+  const body = rows.length ? `<ul>${rows.slice(0, SHOWN).map(li).join('')}</ul>${rest.length ?
+      `<details class="more"><summary>${esc(R('show_more',{n:rest.length}))}</summary><ul>${rest.map(li).join('')}</ul></details>` : ''}`
     : `<div class="extra">${esc(R('since_none'))}</div>`;
   return `<section class="block since"><h2>${esc(R('since_title',{date:when(P.created)}))}</h2>${body}</section>`;
 }

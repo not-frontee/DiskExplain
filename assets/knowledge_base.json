@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "base_lang": "ru",
   "_comment": "DiskExplain knowledge base. Base language: base_lang (texts in title / what / how). Translations: title_XX / what_XX / how_XX, where XX is a language code from the lang/ folder (for example title_en). Fields: id, category (code from lang/*.json → categories), level (safe | caution | danger), paths (folders, * and %VARIABLES% allowed), files (single files), anywhere (folder name or path tail that matches anywhere; * allowed in the last name), require (marker file that must exist inside), exclude / exclude_contains (where anywhere must not match), only_unexplained (a generic anywhere rule never overrides a more specific entry higher up the path), container (shared folder: large subfolders are analyzed separately). Write paths with / — the app converts them. Details: CONTRIBUTING.md.",
   "entries": [
@@ -679,6 +679,8 @@
      "category": "messengers",
      "level": "safe",
      "paths": ["%APPDATA%/Telegram Desktop/tdata/user_data", "%APPDATA%/Telegram Desktop/tdata/user_data#*", "%APPDATA%/Telegram Desktop/tdata/emoji", "%APPDATA%/*Desktop/tdata/user_data", "%APPDATA%/*Desktop/tdata/user_data#*", "%APPDATA%/*Desktop/tdata/emoji"],
+     "anywhere": ["tdata/user_data", "tdata/user_data#*"],
+     "require": ["cache", "media_cache"],
      "what": "Фото, видео, голосовые и стикеры из чатов, которые вы уже просматривали. Всё это есть на серверах Telegram.",
      "what_en": "Photos, videos, voice messages and stickers from chats you have already viewed. All of it is stored on Telegram's servers.",
      "how": "Telegram → Настройки → Продвинутые настройки → «Управление памятью устройства» → «Очистить всё». Там же можно ограничить размер кэша.\nНе удаляйте tdata целиком — вас разлогинит.",
@@ -690,6 +692,8 @@
      "category": "messengers",
      "level": "caution",
      "paths": ["%APPDATA%/Telegram Desktop", "%APPDATA%/AyuGram Desktop", "%APPDATA%/64Gram Desktop", "%APPDATA%/Kotatogram Desktop"],
+     "anywhere": ["tdata"],
+     "require": ["key_datas"],
      "what": "Сама программа Telegram и папка tdata с вашей сессией (кэш показан отдельно).",
      "what_en": "The Telegram app and the tdata folder with your session (the cache is listed separately).",
      "how": "Не удалять tdata — придётся заново входить. Чистите кэш через настройки Telegram.",

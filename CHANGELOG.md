@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/), versions: [Semantic Versioning](https://semver.org/).
 
+## 2.1.2 — 2026-12-02
+
+### Added
+- Knowledge base: the cache and session folders of Telegram Desktop clients (Telegram, AyuGram, 64Gram, Kotatogram)
+  are recognized wherever the client is installed, not only in `%APPDATA%`. Found by testing on a second PC.
+
+### Changed
+- Less text at the top of the report: "What changed" shows the 5 biggest changes (the rest on click) without
+  repeating "grew/shrank", and "Where to start" is one line per item with the instructions on click.
+
 ## 2.1.1 — 2026-12-02
 
 ### Fixed

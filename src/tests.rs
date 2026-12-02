@@ -486,3 +486,32 @@ fn lang_option_without_value_is_not_a_language() {
     // "--lang --no-open": the language falls back, and parsing reports the missing value
     assert_eq!(parse_args(&["--lang".into(), "--no-open".into()]).unwrap_err(), ArgError::NeedsValue("--lang".into()));
 }
+
+/// A Telegram client installed in its own folder (AyuGram in "C:\for workers\aye" and the like):
+/// its cache and session are recognized there too, not only in %APPDATA%.
+#[test]
+fn telegram_client_in_its_own_folder() {
+    let t = TempDir::new("telegram");
+    let p = |s: &str| t.0.join(s);
+    write(&p("for workers/aye/AyuGram.exe"), 1_500_000);
+    write(&p("for workers/aye/tdata/key_datas"), 100);
+    write(&p("for workers/aye/tdata/D877F783D5D3EF8C/maps"), 2_000_000);
+    write(&p("for workers/aye/tdata/user_data/cache/0/AB12"), 3_000_000);
+    write(&p("for workers/aye/tdata/user_data/media_cache/1/CD34"), 2_000_000);
+    write(&p("for workers/aye/tdata/user_data#2/cache/0/EF56"), 1_500_000);
+    // a folder that is only named like it is left alone
+    write(&p("work/tdata/user_data/report.docx"), 1_500_000);
+    let kb = kb();
+    let mut sc = Scanner::new(&kb, MB, None);
+    assert!(sc.run(&t.s()));
+    let found = |id: &str| -> Vec<String> {
+        sc.items.iter().filter(|i| i.entry.map(|e| kb.entries[e].id == id).unwrap_or(false)).map(|i| base_name(&i.path)).collect()
+    };
+    let mut cache = found("telegram_cache");
+    cache.sort();
+    assert_eq!(cache, vec!["user_data".to_string(), "user_data#2".to_string()]);
+    assert_eq!(found("telegram_data"), vec!["tdata".to_string()]);
+    // the cache is no longer part of the unknown space of "for workers"
+    let unknown = sc.items.iter().find(|i| i.kind == "unknown" && base_name(&i.path) == "for workers").map(|i| i.size).unwrap_or(0);
+    assert!(unknown < 2 * MB, "unknown {}", unknown);
+}

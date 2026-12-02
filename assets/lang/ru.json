@@ -215,12 +215,10 @@
     "since_hero": "С прошлого скана ({date}): занято {used}, можно освободить {safe}.",
     "since_hero_short": "С прошлого скана ({date}): занято {used}.",
     "since_title": "Что изменилось с {date}",
-    "since_grew": "выросло",
-    "since_shrank": "уменьшилось",
+    "show_more": "Показать ещё {n}",
     "since_new": "новое",
     "since_gone": "исчезло",
     "since_now": "сейчас {size}",
-    "since_was": "было {size}",
     "since_none": "Ничего не изменилось больше чем на 100 МБ.",
     "since_badge": "{delta} с {date}",
     "sort_growth": "По росту"

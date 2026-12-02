@@ -215,12 +215,10 @@
     "since_hero": "Since the last scan ({date}): used space {used}, safe to free {safe}.",
     "since_hero_short": "Since the last scan ({date}): used space {used}.",
     "since_title": "What changed since {date}",
-    "since_grew": "grew",
-    "since_shrank": "shrank",
+    "show_more": "Show {n} more",
     "since_new": "new",
     "since_gone": "gone",
     "since_now": "now {size}",
-    "since_was": "was {size}",
     "since_none": "Nothing changed by more than 100 MB.",
     "since_badge": "{delta} since {date}",
     "sort_growth": "By growth"
