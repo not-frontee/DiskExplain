@@ -1,30 +1,31 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-DiskExplain — анализатор диска, который объясняет, что лежит в папках.
+DiskExplain — a Windows disk analyzer that explains what your folders are.
 
-Сканирует диск, сверяет папки с базой знаний (knowledge_base.json) и строит
-HTML-отчёт: что это за папка, можно ли её удалять и как правильно чистить.
+It scans a drive, matches folders against a knowledge base (knowledge_base.json)
+and builds an HTML report: what each folder is, whether it is safe to delete it
+and the right way to clean it up. Interface languages live in the lang/ folder.
 
-Программа НИЧЕГО НЕ УДАЛЯЕТ — только читает размеры и объясняет.
+DiskExplain NEVER deletes anything. It only reads sizes and explains.
 
-Запуск:   python diskexplain.py C:\\
-Справка:  python diskexplain.py --help
-Только стандартная библиотека Python 3.8+ (рассчитано на Windows 10/11). Лицензия MIT.
+Usage:  python diskexplain.py C:\\
+Help:   python diskexplain.py --help
+Python 3.8+, standard library only, Windows 10/11. MIT License.
 """
 from __future__ import annotations
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 import argparse
 import ctypes
 import datetime as dt
 import fnmatch
-import html
 import http.server
 import json
-import pathlib
+import locale
 import os
+import pathlib
 import re
 import secrets
 import shutil
@@ -40,18 +41,21 @@ IS_WIN = os.name == "nt"
 MB = 1024 ** 2
 GB = 1024 ** 3
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
+LANG_DIR = os.path.join(APP_DIR, "lang")
+FALLBACK_LANG = "en"            # used when the Windows language has no translation
 
-# Атрибуты файлов Windows
+# Windows file attributes
 FA_SPARSE = 0x200
 FA_COMPRESSED = 0x800
 FA_OFFLINE = 0x1000
 FA_RECALL_ON_OPEN = 0x40000
 FA_RECALL_ON_DATA_ACCESS = 0x400000
 FA_CLOUD = FA_OFFLINE | FA_RECALL_ON_OPEN | FA_RECALL_ON_DATA_ACCESS
+IO_REPARSE_TAG_MOUNT_POINT = 0xA0000003
 
 LEVELS = ("safe", "caution", "danger")
-RETAIN_CHILD = 1 * MB          # подпапки меньше этого не запоминаем для «крупнейших внутри»
-MIN_ITEM = 1 * MB              # найденные по базе папки меньше этого не попадают в отчёт
+RETAIN_CHILD = 1 * MB           # smaller subfolders are not remembered for "largest inside"
+MIN_ITEM = 1 * MB               # matched folders smaller than this are left out of the report
 
 
 for _s in (sys.stdout, sys.stderr):
@@ -61,14 +65,82 @@ for _s in (sys.stdout, sys.stderr):
         pass
 
 
-# ───────────────────────────── пути ─────────────────────────────
+# ───────────────────────────── languages ─────────────────────────────
 
-IO_REPARSE_TAG_MOUNT_POINT = 0xA0000003
+class Texts:
+    """All interface strings of one language (one lang/*.json file)."""
 
+    def __init__(self, data: dict):
+        self.data = data
+        self.code = data["code"]
+        self.units = data["units"]
+        self.decimal = data["decimal"]
+
+    def __call__(self, section: str, key: str, **kw) -> str:
+        s = self.data[section][key]
+        return s.format(**kw) if kw else s
+
+    def size(self, n: float) -> str:
+        return fmt_size(n, self.units, self.decimal)
+
+    def hint(self, hint_id: str) -> str:
+        return self.data["hints"].get(hint_id, hint_id)
+
+    def for_report(self) -> dict:
+        """The part of the language file the HTML report needs."""
+        keep = ("code", "name", "locale", "decimal", "units", "levels", "categories", "report")
+        return {k: self.data[k] for k in keep}
+
+
+def load_languages(lang_dir: str = LANG_DIR) -> dict:
+    """{code: Texts} for every lang/*.json file."""
+    langs = {}
+    try:
+        names = sorted(os.listdir(lang_dir))
+    except OSError:
+        names = []
+    for name in names:
+        if name.endswith(".json"):
+            with open(os.path.join(lang_dir, name), encoding="utf-8") as f:
+                t = Texts(json.load(f))
+            langs[t.code] = t
+    if not langs:
+        raise SystemExit(f"No language files found in {lang_dir}")
+    return langs
+
+
+def system_ui_language() -> str:
+    """Two-letter code of the Windows display language, e.g. 'ru' or 'en'."""
+    name = ""
+    if IS_WIN:
+        try:
+            lcid = ctypes.windll.kernel32.GetUserDefaultUILanguage()
+            name = locale.windows_locale.get(lcid, "")
+        except Exception:
+            name = ""
+    if not name:
+        try:
+            name = locale.getlocale()[0] or ""
+        except Exception:
+            name = ""
+    return name.replace("-", "_").split("_")[0].lower()
+
+
+def choose_language(requested: str, langs: dict) -> str:
+    """--lang if given and available, else the Windows language, else English."""
+    if requested and requested.lower() != "auto" and requested.lower() in langs:
+        return requested.lower()
+    code = system_ui_language()
+    if code in langs:
+        return code
+    return FALLBACK_LANG if FALLBACK_LANG in langs else next(iter(langs))
+
+
+# ───────────────────────────── paths ─────────────────────────────
 
 def is_junction(de) -> bool:
-    """Точка соединения (junction) — в неё не заходим, иначе папки посчитаются дважды.
-    DirEntry.is_junction() есть только с Python 3.12, для старых версий смотрим тег reparse."""
+    """Junctions are not followed, otherwise folders would be counted twice.
+    DirEntry.is_junction() exists only since Python 3.12; older versions check the reparse tag."""
     fn = getattr(de, "is_junction", None)
     if fn is not None:
         return fn()
@@ -79,7 +151,7 @@ def is_junction(de) -> bool:
 
 
 def to_ext(path: str) -> str:
-    """Путь с префиксом \\\\?\\ — чтобы читать пути длиннее 260 символов."""
+    """Path with the \\\\?\\ prefix, so paths longer than 260 characters can be read."""
     if not IS_WIN or path.startswith("\\\\?\\"):
         return path
     if path.startswith("\\\\"):
@@ -108,16 +180,16 @@ def is_under(npath: str, nparent: str) -> bool:
     return npath == nparent or npath.startswith(nparent + "\\")
 
 
-def fmt_size(n: float) -> str:
+def fmt_size(n: float, units=("B", "KB", "MB", "GB"), decimal: str = ".") -> str:
     if n >= GB:
         v = n / GB
         s = f"{v:.0f}" if v >= 100 else f"{v:.1f}"
-        return s.replace(".", ",") + " ГБ"
+        return s.replace(".", decimal) + " " + units[3]
     if n >= MB:
-        return f"{n / MB:.0f} МБ"
+        return f"{n / MB:.0f} {units[2]}"
     if n >= 1024:
-        return f"{n / 1024:.0f} КБ"
-    return f"{int(n)} Б"
+        return f"{n / 1024:.0f} {units[1]}"
+    return f"{int(n)} {units[0]}"
 
 
 def real(p: str) -> str:
@@ -129,7 +201,7 @@ def real(p: str) -> str:
     return p
 
 
-# ─────────────────────── WinAPI через ctypes ───────────────────────
+# ─────────────────────── WinAPI via ctypes ───────────────────────
 
 _GetCompressedFileSizeW = None
 if IS_WIN:
@@ -143,7 +215,7 @@ if IS_WIN:
 
 
 def allocated_size(path: str):
-    """Реальный размер на диске для сжатых/разреженных файлов (vhdx и т.п.)."""
+    """Real on-disk size of compressed/sparse files (.vhdx and the like)."""
     if _GetCompressedFileSizeW is None:
         return None
     high = ctypes.c_ulong(0)
@@ -155,7 +227,7 @@ def allocated_size(path: str):
 
 
 def exe_version_info(path: str) -> dict:
-    """ProductName / CompanyName / FileDescription из ресурсов .exe."""
+    """ProductName / CompanyName / FileDescription from the .exe resources."""
     if not IS_WIN:
         return {}
     try:
@@ -193,7 +265,7 @@ def exe_version_info(path: str) -> dict:
 
 
 def read_installed_programs() -> list:
-    """Список установленных программ из реестра: (папка, название, издатель)."""
+    """Installed programs from the registry: [(folder, name, publisher)]."""
     if not IS_WIN:
         return []
     try:
@@ -236,35 +308,35 @@ def read_installed_programs() -> list:
                 continue
             if not dn:
                 continue
-            if not loc:
-                if icon:
-                    icon = icon.split(",")[0].strip().strip('"')
-                    if icon.lower().endswith((".exe", ".ico", ".dll")):
-                        loc = os.path.dirname(icon)
+            if not loc and icon:
+                icon = icon.split(",")[0].strip().strip('"')
+                if icon.lower().endswith((".exe", ".ico", ".dll")):
+                    loc = os.path.dirname(icon)
             if not loc or len(loc) < 4:
                 continue
             nl = norm(loc).rstrip("\\")
             if any(b in nl + "\\" for b in bad_parts) or ncomp(nl) < 2:
                 continue
-            key = (nl, dn)
-            if key in seen:
+            if (nl, dn) in seen:
                 continue
-            seen.add(key)
+            seen.add((nl, dn))
             res.append((nl, dn, pub))
         winreg.CloseKey(root)
     return res
 
 
-# ─────────────────────────── база знаний ───────────────────────────
+# ─────────────────────────── knowledge base ───────────────────────────
 
 VAR_RE = re.compile(r"%([^%]+)%")
 KB_KEYS = {"id", "title", "category", "level", "what", "how", "paths", "files", "anywhere", "require",
            "exclude", "exclude_contains", "container", "only_unexplained"}
+TRANSLATED = ("title", "what", "how")
+TRANSLATION_KEY = re.compile(r"^(title|what|how)_[a-z]{2}$")
 USER_VARS = ("USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP")
 
 
 def build_profiles() -> list:
-    """Наборы переменных окружения: для текущего пользователя и для других профилей в C:\\Users."""
+    """Environment variable sets: for the current user and for other profiles in C:\\Users."""
     env = {k.upper(): v for k, v in os.environ.items()}
     sysd = env.get("SYSTEMDRIVE", "C:")
     base = {"SYSTEMDRIVE": sysd}
@@ -283,8 +355,7 @@ def build_profiles() -> list:
         with os.scandir(sysd + "\\Users") as it:
             for de in it:
                 try:
-                    if (not de.is_dir(follow_symlinks=False) or de.is_symlink()
-                            or is_junction(de)):
+                    if not de.is_dir(follow_symlinks=False) or de.is_symlink() or is_junction(de):
                         continue
                 except OSError:
                     continue
@@ -323,39 +394,20 @@ class KnowledgeBase:
     def __init__(self, path: str, profiles: list):
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
+        self.base_lang = data.get("base_lang", "ru")
         self.entries = {}
         self.exact = {}
-        self.patterns = defaultdict(list)    # число компонентов → [(префикс, шаблон, запись)]
-        self.anywhere = defaultdict(list)    # имя папки → [(хвост пути, запись)]
-        self.anywhere_wild = []              # [(регулярка имени, хвост пути до него, запись)]
+        self.patterns = defaultdict(list)    # component count → [(literal prefix, pattern, entry)]
+        self.anywhere = defaultdict(list)    # folder name → [(path tail, entry)]
+        self.anywhere_wild = []              # [(name regex, path tail before it, entry)]
         self.files = {}
         self.file_dirs = set()
-        self.container_paths = set()
         for e in data["entries"]:
-            eid = e.get("id")
-            if not eid:
-                raise ValueError(f"запись без id: {e.get('title')}")
-            if eid in self.entries:
-                raise ValueError(f"Повтор id в базе знаний: {eid}")
-            if e.get("level") not in LEVELS:
-                raise ValueError(f"{eid}: level должен быть одним из {LEVELS}")
-            bad = set(e) - KB_KEYS
-            if bad:
-                raise ValueError(f"{eid}: неизвестные поля {sorted(bad)}")
-            for k in ("title", "category", "what"):
-                if not isinstance(e.get(k), str) or not e[k].strip():
-                    raise ValueError(f"{eid}: не заполнено поле {k}")
-            for k in ("paths", "files", "anywhere", "exclude", "exclude_contains"):
-                if k in e and not (isinstance(e[k], list) and all(isinstance(x, str) and x for x in e[k])):
-                    raise ValueError(f"{eid}: поле {k} должно быть списком строк")
-            if not (e.get("paths") or e.get("files") or e.get("anywhere")):
-                raise ValueError(f"{eid}: нужно хотя бы одно из paths / files / anywhere")
-            self.entries[eid] = e
+            self._validate(e)
+            self.entries[e["id"]] = e
             for raw in e.get("paths", []):
                 for p in expand_all(raw, profiles):
                     np_ = norm(p)
-                    if e.get("container"):
-                        self.container_paths.add(np_)
                     if any(c in np_ for c in "*?["):
                         cut = min(i for i in (np_.find("*"), np_.find("?"), np_.find("[")) if i >= 0)
                         self.patterns[ncomp(np_)].append((np_[:cut], np_, e))
@@ -370,7 +422,7 @@ class KnowledgeBase:
                 s = norm(raw).strip("\\")
                 head, _, last = s.rpartition("\\")
                 if any(c in last for c in "*?["):
-                    # шаблон в имени папки, например «* Previews.lrdata» или «world_of_tanks*»
+                    # a pattern in the folder name, e.g. "* Previews.lrdata" or "world_of_tanks*"
                     rx = re.compile(fnmatch.translate(last))
                     self.anywhere_wild.append((rx, ("\\" + head) if head else "", e))
                 else:
@@ -380,12 +432,48 @@ class KnowledgeBase:
             req = e.get("require")
             e["_require"] = [req] if isinstance(req, str) else list(req or [])
 
+    def _validate(self, e: dict):
+        eid = e.get("id")
+        if not eid:
+            raise ValueError(f"entry without id: {e.get('title')}")
+        if eid in self.entries:
+            raise ValueError(f"duplicate id: {eid}")
+        if e.get("level") not in LEVELS:
+            raise ValueError(f"{eid}: level must be one of {LEVELS}")
+        bad = {k for k in e if k not in KB_KEYS and not TRANSLATION_KEY.match(k) and not k.startswith("_")}
+        if bad:
+            raise ValueError(f"{eid}: unknown fields {sorted(bad)}")
+        for k in ("title", "category", "what"):
+            if not isinstance(e.get(k), str) or not e[k].strip():
+                raise ValueError(f"{eid}: field '{k}' is empty")
+        for k in ("paths", "files", "anywhere", "exclude", "exclude_contains"):
+            if k in e and not (isinstance(e[k], list) and all(isinstance(x, str) and x for x in e[k])):
+                raise ValueError(f"{eid}: field '{k}' must be a list of strings")
+        if not (e.get("paths") or e.get("files") or e.get("anywhere")):
+            raise ValueError(f"{eid}: needs at least one of paths / files / anywhere")
+
+    def text(self, e: dict, field: str, lang: str) -> str:
+        """Entry text in a language: the translation, else English, else the base language."""
+        for code in (lang, FALLBACK_LANG):
+            if code == self.base_lang:
+                break
+            v = e.get(f"{field}_{code}")
+            if v:
+                return v
+        return e.get(field, "")
+
+    def missing_translations(self, lang: str) -> list:
+        if lang == self.base_lang:
+            return []
+        return [eid for eid, e in self.entries.items()
+                if any(e.get(f) and not e.get(f"{f}_{lang}") for f in TRANSLATED)]
+
     @staticmethod
     def _anywhere_ok(e, npath, scan_path, active, explained) -> bool:
         if active.get(e["id"]):
-            return False                      # уже внутри такой же папки (node_modules в node_modules)
+            return False                      # already inside the same kind of folder (node_modules in node_modules)
         if explained and e.get("only_unexplained"):
-            return False                      # общее правило не перебивает конкретную запись выше по пути
+            return False                      # a generic rule never overrides a specific entry higher up
         if any(is_under(npath, x) for x in e["_exclude"]):
             return False
         if any(s in npath for s in e["_exclude_contains"]):
@@ -416,7 +504,7 @@ class KnowledgeBase:
         return None
 
 
-# ───────────────────────────── сканер ─────────────────────────────
+# ───────────────────────────── scanner ─────────────────────────────
 
 class Frame:
     __slots__ = ("it", "path", "npath", "depth", "entry", "explained", "files", "fcov",
@@ -424,11 +512,12 @@ class Frame:
 
 
 class Scanner:
-    def __init__(self, kb: KnowledgeBase, root: str, unknown_min: int, progress: bool = True):
+    def __init__(self, kb: KnowledgeBase, root: str, unknown_min: int, progress: bool = True, texts=None):
         self.kb = kb
         self.root = root
         self.unknown_min = unknown_min
         self.progress = progress
+        self.texts = texts
         self.items = []
         self.inaccessible = []
         self.n_inacc = 0
@@ -442,7 +531,6 @@ class Scanner:
         self._last = 0.0
         self._entries = 0
 
-    # -- открыть папку
     def _open(self, path: str, ext: str, depth: int):
         npath = os.path.normcase(path)
         nc = ncomp(npath)
@@ -472,8 +560,8 @@ class Scanner:
         self.n_dirs += 1
         return f
 
-    # -- закрыть папку и передать итоги родителю
     def _close(self, f: Frame, parent):
+        """Finish a folder and pass its totals to the parent."""
         try:
             f.it.close()
         except Exception:
@@ -491,17 +579,16 @@ class Scanner:
                     top = [(n, u) for n, s, u in sorted(f.children, key=lambda c: -c[2])[:8] if u > 0]
                     self.items.append({"kind": "container", "entry": e["id"], "path": f.path,
                                        "size": residual, "total": size, "nfiles": f.nfiles, "top": top})
-            else:
-                if size >= MIN_ITEM:
-                    top = [(n, s) for n, s, u in sorted(f.children, key=lambda c: -c[1])[:8]]
-                    self.items.append({"kind": "kb", "entry": e["id"], "path": f.path, "size": size,
-                                       "total": size, "nfiles": f.nfiles, "top": top})
+            elif size >= MIN_ITEM:
+                top = [(n, s) for n, s, u in sorted(f.children, key=lambda c: -c[1])[:8]]
+                self.items.append({"kind": "kb", "entry": e["id"], "path": f.path, "size": size,
+                                   "total": size, "nfiles": f.nfiles, "top": top})
             covered = size
         elif (f.depth > 0 and self.explained_depth == 0 and size - covered >= self.unknown_min
               and parent is not None
               and (parent.depth == 0 or (parent.entry is not None and parent.entry.get("container")))):
-            # «неизвестное» показываем на уровне программы (первая подпапка общей папки или корня диска),
-            # а не дробим на глубокие подпапки — их видно в списке «крупнейшее внутри»
+            # unknown space is reported at the program level (first subfolder of a shared folder or
+            # of the drive root) instead of splitting it into deep subfolders: those show up in "largest inside"
             top = [(n, u) for n, s, u in sorted(f.children, key=lambda c: -c[2])[:8] if u > 0]
             self.items.append({"kind": "unknown", "entry": None, "path": f.path, "size": size - covered,
                                "total": size, "nfiles": f.nfiles, "top": top})
@@ -518,18 +605,19 @@ class Scanner:
 
     def _tick(self, path: str):
         now = time.monotonic()
-        if now - self._last < 0.5:
+        if now - self._last < 0.5 or self.texts is None:
             return
         self._last = now
         p = path if len(path) <= 70 else "…" + path[-69:]
-        line = f"\r  папок: {self.n_dirs:,}  файлов: {self.n_files:,}  → {p}".replace(",", " ")
+        line = "\r" + self.texts("cli", "progress", dirs=f"{self.n_dirs:,}".replace(",", " "),
+                                 files=f"{self.n_files:,}".replace(",", " "), path=p)
         sys.stderr.write(line[:130].ljust(130))
         sys.stderr.flush()
 
     def run(self):
         root_f = self._open(self.root, to_ext(self.root), 0)
         if root_f is None:
-            raise SystemExit(f"Нет доступа к {self.root}")
+            raise PermissionError(self.root)
         stack = [root_f]
         kb_files = self.kb.files
         file_dirs = self.kb.file_dirs
@@ -584,47 +672,46 @@ class Scanner:
             sys.stderr.flush()
 
 
-# ───────────────────── догадки о неизвестных папках ─────────────────────
+# ───────────────────── guessing unknown folders ─────────────────────
 
 EXT_GROUPS = {
-    "видео": ".mp4 .mkv .mov .avi .webm .flv .ts .m2ts .wmv .mts",
-    "фото и изображения": ".jpg .jpeg .png .heic .raw .cr2 .cr3 .nef .arw .dng .psd .tif .tiff .webp .gif .bmp",
-    "музыка и аудио": ".mp3 .flac .wav .m4a .ogg .aac .opus .wma",
-    "архивы и образы дисков": ".zip .rar .7z .tar .gz .xz .iso .img .zst",
-    "виртуальные диски (ВМ, WSL, Docker)": ".vhdx .vhd .vmdk .vdi .qcow2 .avhdx",
-    "игровые ресурсы": ".pak .ucas .utoc .vpk .bundle .assets .arc .forge .rpf .bsa .ba2 .wad .bnk .pck .cpk .resources .sound .big .dat .bk2 .vfs .ress .gcf .bdt .rgssad .wem",
-    "модели нейросетей": ".gguf .safetensors .ckpt .pt .pth .onnx .ggml .h5",
-    "программные файлы": ".exe .dll .sys .so .pyd .node .jar .msix .appx",
-    "установщики": ".msi .msp .cab .msu .esd .wim",
-    "базы данных и журналы": ".db .sqlite .ldb .log .etl .edb .mdf .ndf .ost .pst",
-    "документы": ".pdf .docx .doc .xlsx .xls .pptx .ppt .odt .txt .epub",
-    "дампы памяти": ".dmp .hdmp .mdmp",
-    "временные файлы": ".tmp .temp .part .crdownload",
-    "код и библиотеки разработки": ".js .ts .py .pyc .java .class .cs .cpp .h .lib .pdb .obj .o .a .rlib",
-    "резервные копии": ".bak .backup .old .bkf",
+    "video": ".mp4 .mkv .mov .avi .webm .flv .ts .m2ts .wmv .mts",
+    "images": ".jpg .jpeg .png .heic .raw .cr2 .cr3 .nef .arw .dng .psd .tif .tiff .webp .gif .bmp",
+    "audio": ".mp3 .flac .wav .m4a .ogg .aac .opus .wma",
+    "archives": ".zip .rar .7z .tar .gz .xz .iso .img .zst",
+    "vdisks": ".vhdx .vhd .vmdk .vdi .qcow2 .avhdx",
+    "game": ".pak .ucas .utoc .vpk .bundle .assets .arc .forge .rpf .bsa .ba2 .wad .bnk .pck .cpk .resources .sound "
+            ".big .dat .bk2 .vfs .ress .gcf .bdt .rgssad .wem",
+    "models": ".gguf .safetensors .ckpt .pt .pth .onnx .ggml .h5",
+    "programs": ".exe .dll .sys .so .pyd .node .jar .msix .appx",
+    "installers": ".msi .msp .cab .msu .esd .wim",
+    "db": ".db .sqlite .ldb .log .etl .edb .mdf .ndf .ost .pst",
+    "docs": ".pdf .docx .doc .xlsx .xls .pptx .ppt .odt .txt .epub",
+    "dumps": ".dmp .hdmp .mdmp",
+    "temp": ".tmp .temp .part .crdownload",
+    "code": ".js .ts .py .pyc .java .class .cs .cpp .h .lib .pdb .obj .o .a .rlib",
+    "backups": ".bak .backup .old .bkf",
 }
 EXT_TO_GROUP = {ext: g for g, exts in EXT_GROUPS.items() for ext in exts.split()}
 
-KEYWORD_HINTS = [
-    ("steam", "что-то связанное со Steam"), ("epic", "Epic Games"), ("game", "игры"),
-    ("minecraft", "Minecraft"), ("backup", "резервные копии"), ("cache", "кэш (обычно можно чистить средствами программы)"),
-    ("temp", "временные файлы"), ("log", "журналы"), ("dump", "дампы"), ("models", "модели (3D-модели игр или нейросети)"),
-    ("ollama", "Ollama — локальные нейросети"), ("unity", "Unity"), ("unreal", "Unreal Engine"),
-    ("docker", "Docker"), ("android", "Android-разработка"), ("nvidia", "NVIDIA"), ("amd", "AMD"),
-    ("adobe", "Adobe"), ("autodesk", "Autodesk"), ("jetbrains", "JetBrains IDE"), ("yandex", "Яндекс"),
-    ("google", "Google"), ("microsoft", "Microsoft"), ("razer", "Razer"), ("logitech", "Logitech"),
-    ("battle.net", "Battle.net"), ("blizzard", "Blizzard"), ("riot", "Riot Games"), ("ubisoft", "Ubisoft"),
-    ("rockstar", "Rockstar Games"), ("wargaming", "Wargaming (Мир танков и др.)"), ("lesta", "Леста Игры"),
-    ("vk", "VK"), ("1c", "1С"), ("kaspersky", "Kaspersky"), ("davinci", "DaVinci Resolve"),
-    ("blackmagic", "Blackmagic (DaVinci Resolve)"), ("obs", "OBS Studio"), ("shadowplay", "NVIDIA ShadowPlay"),
-    ("claude", "Claude (Anthropic)"), ("anthropic", "Anthropic / Claude"), ("openai", "OpenAI"),
-    ("cursor", "редактор Cursor"), ("python", "Python"), ("node", "Node.js"), ("java", "Java"),
-    ("vm", "виртуальные машины"), ("wsl", "WSL / Linux"), ("photos", "фото"), ("video", "видео"),
+# (word in the path, hint id in lang/*.json → "hints")
+KEYWORDS = [
+    ("steam", "steam"), ("epic", "epic"), ("game", "game"), ("minecraft", "minecraft"), ("backup", "backup"),
+    ("cache", "cache"), ("temp", "temp"), ("log", "log"), ("dump", "dump"), ("models", "models"), ("ollama", "ollama"),
+    ("unity", "unity"), ("unreal", "unreal"), ("docker", "docker"), ("android", "android"), ("nvidia", "nvidia"),
+    ("amd", "amd"), ("adobe", "adobe"), ("autodesk", "autodesk"), ("jetbrains", "jetbrains"), ("yandex", "yandex"),
+    ("google", "google"), ("microsoft", "microsoft"), ("razer", "razer"), ("logitech", "logitech"),
+    ("battle.net", "battlenet"), ("blizzard", "blizzard"), ("riot", "riot"), ("ubisoft", "ubisoft"),
+    ("rockstar", "rockstar"), ("wargaming", "wargaming"), ("lesta", "lesta"), ("vk", "vk"), ("1c", "1c"),
+    ("kaspersky", "kaspersky"), ("davinci", "davinci"), ("blackmagic", "blackmagic"), ("obs", "obs"),
+    ("shadowplay", "shadowplay"), ("claude", "claude"), ("anthropic", "anthropic"), ("openai", "openai"),
+    ("cursor", "cursor"), ("python", "python"), ("node", "node"), ("java", "java"), ("vm", "vm"), ("wsl", "wsl"),
+    ("photos", "photos"), ("video", "video"),
 ]
 
 
 def sample_dir(path: str, limit: int = 60000) -> dict:
-    """Быстрый повторный обход неизвестной папки: типы файлов, крупные файлы, exe-шники."""
+    """A quick second walk of an unknown folder: file types, largest files, .exe files."""
     ext_sizes = Counter()
     biggest = []
     exes = []
@@ -638,9 +725,8 @@ def sample_dir(path: str, limit: int = 60000) -> dict:
                     seen += 1
                     try:
                         if de.is_dir(follow_symlinks=False):
-                            if is_junction(de):
-                                continue
-                            stack.append((from_ext(de.path), d + 1))
+                            if not is_junction(de):
+                                stack.append((from_ext(de.path), d + 1))
                             continue
                         if de.is_symlink():
                             continue
@@ -650,7 +736,7 @@ def sample_dir(path: str, limit: int = 60000) -> dict:
                     if getattr(st, "st_file_attributes", 0) & FA_CLOUD:
                         continue
                     ext = os.path.splitext(de.name)[1].lower()
-                    ext_sizes[ext or "(без расширения)"] += st.st_size
+                    ext_sizes[ext] += st.st_size
                     biggest.append((st.st_size, from_ext(de.path)))
                     if len(biggest) > 40:
                         biggest.sort(reverse=True)
@@ -661,14 +747,18 @@ def sample_dir(path: str, limit: int = 60000) -> dict:
             continue
     biggest.sort(reverse=True)
     exes.sort(key=lambda x: (x[1], -x[0]))
-    return {"ext": ext_sizes, "biggest": biggest[:5], "exes": exes[:6], "complete": not stack}
+    return {"ext": ext_sizes, "biggest": biggest[:5], "exes": exes[:6]}
 
 
 class Guesser:
-    def __init__(self, profiles: list):
+    """Collects clues about an unknown folder once and describes them in every language."""
+
+    def __init__(self, profiles: list, langs: dict):
+        self.langs = langs
         self.programs = read_installed_programs()
         cur = profiles[0]
-        self.anchors = []   # (норм. путь, тип)
+        self.anchors = []   # (normalized path, kind)
+
         def add(var, kind):
             if cur.get(var):
                 self.anchors.append((norm(cur[var]).rstrip("\\"), kind))
@@ -680,43 +770,29 @@ class Guesser:
         if cur.get("USERPROFILE"):
             self.anchors.append((norm(cur["USERPROFILE"] + "\\AppData\\LocalLow"), "locallow"))
         add("PROGRAMDATA", "programdata"); add("WINDIR", "windows"); add("USERPROFILE", "home")
+        self.anchors.sort(key=lambda a: -len(a[0]))
         self.other_homes = [norm(p["USERPROFILE"]) for p in profiles[1:] if p.get("USERPROFILE")]
         self.sysdrive = norm(cur.get("SYSTEMDRIVE", "C:") + "\\")
 
     def _context(self, path: str):
+        """(context kind, program name) from where the folder lives."""
         np_ = norm(path)
         for home in self.other_homes:
             if is_under(np_, home):
-                return ("Профиль другого пользователя Windows (" + os.path.basename(home) + ")", None)
-        for anchor, kind in sorted(self.anchors, key=lambda a: -len(a[0])):
+                return "other_profile", os.path.basename(home)
+        for anchor, kind in self.anchors:
             if is_under(np_, anchor) and np_ != anchor:
                 rest = path[len(anchor) + 1:] if len(path) > len(anchor) else ""
                 first = rest.split("\\")[0] if rest else os.path.basename(path)
-                texts = {
-                    "pf": f"Лежит в Program Files — так выглядит установленная программа «{first}».",
-                    "localprog": f"Программа «{first}», установленная только для вашего пользователя.",
-                    "packages": f"Данные приложения из Microsoft Store ({first}).",
-                    "local": f"Локальные данные программы «{first}» (AppData\\Local): кэши, базы, иногда сама программа.",
-                    "roaming": f"Настройки и данные программы «{first}» (AppData\\Roaming).",
-                    "locallow": f"Данные программы «{first}» (AppData\\LocalLow) — часто игры на Unity.",
-                    "programdata": f"Общие данные программы «{first}» (ProgramData).",
-                    "windows": "Внутри папки Windows — системные файлы, вручную не трогать.",
-                    "home": (f"Скрытая папка «{first}» в профиле — обычно данные или кэш инструментов разработчика."
-                             if first.startswith(".") else f"Папка «{first}» в вашем профиле пользователя."),
-                }
-                return (texts[kind], first)
-        parent = norm(os.path.dirname(path.rstrip("\\")) + "\\")
-        if parent == self.sysdrive:
-            return ("Папка в корне диска — сюда часто ставят игры и программы или складывают свои файлы.",
-                    os.path.basename(path))
-        return (None, os.path.basename(path.rstrip("\\")))
+                if kind == "home" and first.startswith("."):
+                    kind = "home_hidden"
+                return kind, first
+        if norm(os.path.dirname(path.rstrip("\\")) + "\\") == self.sysdrive:
+            return "root", os.path.basename(path)
+        return None, os.path.basename(path.rstrip("\\"))
 
-    def guess(self, item: dict) -> dict:
-        path = item["path"]
+    def _collect(self, path: str) -> dict:
         np_ = norm(path).rstrip("\\")
-        evidence = []
-        headline = None
-        # 1. реестр установленных программ
         exact, inside, owner = [], [], []
         for loc, dn, pub in self.programs:
             if loc == np_:
@@ -725,64 +801,90 @@ class Guesser:
                 inside.append((dn, pub))
             elif is_under(np_, loc):
                 owner.append((dn, pub))
-        def nm(dn, pub):
-            return f"«{dn}»" + (f" ({pub})" if pub and pub.lower() not in dn.lower() else "")
-        if exact:
-            headline = "Программа " + nm(*exact[0])
-            evidence.append("Папка установки программы " + ", ".join(nm(*x) for x in exact[:3]) + " (по данным реестра).")
-        elif owner:
-            headline = "Часть программы " + nm(*owner[0])
-            evidence.append("Находится внутри папки установки " + nm(*owner[0]) + ".")
-        if inside:
-            names = list(dict.fromkeys(nm(*x) for x in inside))
-            evidence.append("Внутри установлены: " + ", ".join(names[:5]) + (" и др." if len(names) > 5 else "") + ".")
-            if not headline:
-                headline = "Папка с программами: " + ", ".join(n for n in names[:3])
-        # 2. расположение
-        ctx, first = self._context(path)
-        if ctx:
-            evidence.append(ctx)
-        # 3. содержимое
+        kind, name = self._context(path)
         smp = sample_dir(path)
-        for size, d, exe in smp["exes"][:3]:
-            info = exe_version_info(exe)
+        exe = None
+        for size, d, exe_path in smp["exes"][:3]:
+            info = exe_version_info(exe_path)
             prod = info.get("ProductName") or info.get("FileDescription")
             comp = info.get("CompanyName")
             if prod or comp:
-                s = " / ".join(x for x in (prod, comp) if x)
-                evidence.append(f"Внутри программа: {os.path.basename(exe)} — {s}.")
-                if not headline and prod:
-                    headline = f"Скорее всего, «{prod}»" + (f" ({comp})" if comp and comp.lower() not in prod.lower() else "")
+                exe = (os.path.basename(exe_path), prod, comp)
                 break
         total = sum(smp["ext"].values()) or 1
         groups = Counter()
         for ext, s in smp["ext"].items():
-            groups[EXT_TO_GROUP.get(ext, "прочее")] += s
-        parts = [f"{g} — {s * 100 // total}%" for g, s in groups.most_common(4) if s * 100 // total >= 5]
-        top_ext = ", ".join(f"{e} {fmt_size(s)}" for e, s in smp["ext"].most_common(4))
-        if parts:
-            evidence.append("По содержимому: " + "; ".join(parts) + f" (типы: {top_ext}).")
-        if smp["biggest"]:
-            big = ", ".join(f"{os.path.basename(p)} ({fmt_size(s)})" for s, p in smp["biggest"][:3] if s >= 50 * MB)
-            if big:
-                evidence.append("Крупнейшие файлы: " + big + ".")
-        # 4. ключевые слова
+            groups[EXT_TO_GROUP.get(ext, "other")] += s
         low = path.lower()
-        hints = [h for k, h in KEYWORD_HINTS if re.search(r"(^|[\\ ._\-])" + re.escape(k), low)]
+        hints = [h for k, h in KEYWORDS if re.search(r"(^|[\\ ._\-])" + re.escape(k), low)]
+        dominant = groups.most_common(1)[0][0] if groups else None
+        return {
+            "exact": exact, "owner": owner, "inside": inside,
+            "ctx": kind, "name": name or os.path.basename(path),
+            "exe": exe,
+            "groups": [(g, s * 100 // total) for g, s in groups.most_common(4) if s * 100 // total >= 5],
+            "types": smp["ext"].most_common(4),
+            "biggest": [(os.path.basename(p), s) for s, p in smp["biggest"][:3] if s >= 50 * MB],
+            "hints": list(dict.fromkeys(hints[-3:])),
+            "dominant": dominant if dominant and dominant != "other" and groups[dominant] * 2 > total else None,
+        }
+
+    @staticmethod
+    def _describe(f: dict, T: Texts) -> tuple:
+        def g(key, **kw):
+            return T("guess", key, **kw)
+
+        def prog(dn, pub):
+            return g("prog_pub", name=dn, pub=pub) if pub and pub.lower() not in dn.lower() else g("prog", name=dn)
+
+        ev, head = [], None
+        if f["exact"]:
+            head = g("h_program", name=prog(*f["exact"][0]))
+            ev.append(g("reg_exact", names=", ".join(prog(*x) for x in f["exact"][:3])))
+        elif f["owner"]:
+            head = g("h_part", name=prog(*f["owner"][0]))
+            ev.append(g("reg_owner", name=prog(*f["owner"][0])))
+        if f["inside"]:
+            names = list(dict.fromkeys(prog(*x) for x in f["inside"]))
+            ev.append(g("reg_inside", names=", ".join(names[:5]) + (g("and_more") if len(names) > 5 else "")))
+            if not head:
+                head = g("h_programs", names=", ".join(names[:3]))
+        if f["ctx"]:
+            ev.append(g("ctx_" + f["ctx"], name=f["name"]))
+        if f["exe"]:
+            exe, prod, comp = f["exe"]
+            ev.append(g("exe_inside", exe=exe, info=" / ".join(x for x in (prod, comp) if x)))
+            if not head and prod:
+                head = (g("h_exe_comp", prod=prod, comp=comp) if comp and comp.lower() not in prod.lower()
+                        else g("h_exe", prod=prod))
+        if f["groups"]:
+            parts = "; ".join(g("group_pct", group=T("ext_groups", gid), pct=pct) for gid, pct in f["groups"])
+            types = ", ".join(f"{ext or g('no_ext')} {T.size(s)}" for ext, s in f["types"])
+            ev.append(g("content", parts=parts, types=types))
+        if f["biggest"]:
+            ev.append(g("biggest", files=", ".join(f"{n} ({T.size(s)})" for n, s in f["biggest"])))
+        hints = [T.hint(h) for h in f["hints"]]
         if hints:
-            evidence.append("По названию похоже на: " + ", ".join(dict.fromkeys(hints[-3:])) + ".")
-        if not headline:
-            dominant = groups.most_common(1)[0][0] if groups else None
-            if dominant and dominant != "прочее" and groups[dominant] * 2 > total:
-                headline = f"Папка «{first or os.path.basename(path)}»: в основном {dominant}"
+            ev.append(g("by_name", hints=", ".join(hints)))
+        if not head:
+            if f["dominant"]:
+                head = g("h_dominant", name=f["name"], group=T("ext_groups", f["dominant"]))
             elif hints:
-                headline = f"Папка «{first or os.path.basename(path)}» — похоже на {hints[-1]}"
+                head = g("h_hint", name=f["name"], hint=hints[-1])
             else:
-                headline = f"Данные «{first or os.path.basename(path)}»"
-        return {"headline": headline, "evidence": evidence}
+                head = g("h_data", name=f["name"])
+        return head, ev
+
+    def guess(self, path: str) -> dict:
+        """{"guess": {lang: headline}, "evidence": {lang: [clues]}}"""
+        facts = self._collect(path)
+        out = {"guess": {}, "evidence": {}}
+        for code, T in self.langs.items():
+            out["guess"][code], out["evidence"][code] = self._describe(facts, T)
+        return out
 
 
-# ─────────────────────────── сборка отчёта ───────────────────────────
+# ─────────────────────────── building the report ───────────────────────────
 
 def disk_usage(root: str):
     try:
@@ -792,10 +894,19 @@ def disk_usage(root: str):
         return None
 
 
+def is_admin() -> bool:
+    if not IS_WIN:
+        return False
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
 def build_report(scanner: Scanner, kb: KnowledgeBase, root: str, profiles: list, duration: float,
-                 guess: bool = True) -> dict:
+                 langs: dict, lang: str, guess: bool = True) -> dict:
     items = scanner.items
-    # исключительный размер: вычитаем вложенные элементы из ближайшего «обычного» предка
+    # own ("exclusive") size: nested items are subtracted from their nearest ordinary ancestor
     by_path = {}
     for it in items:
         it["excl"] = it["size"]
@@ -813,30 +924,24 @@ def build_report(scanner: Scanner, kb: KnowledgeBase, root: str, profiles: list,
                 anc["excl"] = max(0, anc["excl"] - it["size"])
                 break
 
-    groups = {}
-    order = []
-    guesser = Guesser(profiles) if guess else None
-    oid = 0
-    open_map = {}
-    for it in items:
-        if it["kind"] == "unknown":
-            key = "unknown:" + it["path"]
-        else:
-            key = it["kind"] + ":" + it["entry"]
+    groups, order, open_map = {}, [], {}
+    guesser = Guesser(profiles, langs) if guess else None
+    for oid, it in enumerate(items, 1):
+        key = ("unknown:" + it["path"]) if it["kind"] == "unknown" else (it["kind"] + ":" + it["entry"])
         g = groups.get(key)
         if g is None:
             if it["kind"] == "unknown":
-                g = {"key": key, "kind": "unknown", "level": "unknown", "title": os.path.basename(it["path"].rstrip("\\")) or it["path"],
-                     "category": "Неизвестно", "what": "", "how": "", "members": []}
+                g = {"key": key, "kind": "unknown", "level": "unknown", "category": "unknown",
+                     "title": os.path.basename(it["path"].rstrip("\\")) or it["path"], "what": "", "how": ""}
             else:
                 e = kb.entries[it["entry"]]
-                g = {"key": key, "kind": it["kind"], "level": e["level"], "id": e["id"],
-                     "title": e["title"] + (" — прочее" if it["kind"] == "container" else ""),
-                     "category": e.get("category", "Прочее"), "what": e.get("what", ""), "how": e.get("how", ""),
-                     "members": []}
+                g = {"key": key, "kind": it["kind"], "level": e["level"], "id": e["id"], "category": e["category"],
+                     "title": {c: kb.text(e, "title", c) for c in langs},
+                     "what": {c: kb.text(e, "what", c) for c in langs},
+                     "how": {c: kb.text(e, "how", c) for c in langs}}
+            g["members"] = []
             groups[key] = g
             order.append(key)
-        oid += 1
         open_map[oid] = (it["path"], bool(it.get("is_file")))
         g["members"].append({"oid": oid, "path": it["path"], "size": it["size"], "total": it["total"],
                              "excl": it["excl"], "nfiles": it["nfiles"], "top": it.get("top", []),
@@ -846,8 +951,8 @@ def build_report(scanner: Scanner, kb: KnowledgeBase, root: str, profiles: list,
     for key in order:
         g = groups[key]
         ms = sorted(g["members"], key=lambda m: -m["size"])
-        # в сумме группы не считаем дважды вложенные друг в друга совпадения
-        # (проверяем предков по множеству — быстро даже для тысяч папок вроде __pycache__)
+        # nested matches of the same entry are counted once (ancestor lookup in a set: fast even
+        # for thousands of folders like __pycache__)
         paths = [norm(m["path"]).rstrip("\\") for m in ms]
         pset = set(paths)
         size = 0
@@ -868,25 +973,21 @@ def build_report(scanner: Scanner, kb: KnowledgeBase, root: str, profiles: list,
         g["excl"] = sum(m["excl"] for m in ms)
         g["inaccessible"] = all(m["inaccessible"] for m in ms)
         if g["kind"] == "unknown" and guesser is not None and ms:
-            gs = guesser.guess(ms[0])
-            g["guess"] = gs["headline"]
-            g["evidence"] = gs["evidence"]
+            g.update(guesser.guess(ms[0]["path"]))
         out_groups.append(g)
     out_groups.sort(key=lambda g: -g["size"])
 
     totals = {lv: 0 for lv in (*LEVELS, "unknown")}
     for g in out_groups:
         totals[g["level"]] += g["excl"]
-    classified = sum(totals.values())
-    # общая картина диска имеет смысл, только когда сканируется весь диск, а не папка
+    # the whole-disk picture only makes sense when a whole drive is scanned, not a folder
     is_drive_root = os.path.splitdrive(root)[1] in ("\\", "/")
     du = disk_usage(root) if is_drive_root else None
-    unaccounted = max(0, du["used"] - scanner.total) if du else 0
-
     inacc = sorted(scanner.inaccessible, key=lambda p: (p.count("\\"), p.lower()))
     return {
+        "version": __version__,
         "root": root,
-        "created": dt.datetime.now().strftime("%d.%m.%Y %H:%M"),
+        "created": dt.datetime.now().astimezone().isoformat(timespec="minutes"),
         "duration": round(duration, 1),
         "disk": du,
         "scanned": scanner.total,
@@ -897,31 +998,26 @@ def build_report(scanner: Scanner, kb: KnowledgeBase, root: str, profiles: list,
         "inaccessible": inacc[:40],
         "is_admin": is_admin(),
         "totals": totals,
-        "other": max(0, scanner.total - classified),
-        "unaccounted": unaccounted,
+        "other": max(0, scanner.total - sum(totals.values())),
+        "unaccounted": max(0, du["used"] - scanner.total) if du else 0,
         "unknown_min": scanner.unknown_min,
         "groups": out_groups,
+        "lang": lang,
+        "fallback": FALLBACK_LANG,
+        "base": kb.base_lang,
+        "langs": {c: T.for_report() for c, T in langs.items()},
         "_open_map": open_map,
     }
-
-
-def is_admin() -> bool:
-    if not IS_WIN:
-        return False
-    try:
-        return bool(ctypes.windll.shell32.IsUserAnAdmin())
-    except Exception:
-        return False
 
 
 # ───────────────────────────── HTML ─────────────────────────────
 
 HTML_TEMPLATE = r"""<!doctype html>
-<html lang="ru">
+<html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DiskExplain — что лежит на диске __ROOT__</title>
+<title>DiskExplain</title>
 <style>
 :root{
   --bg:#0f1115; --panel:#171a21; --panel2:#1d212a; --line:#2a2f3a; --text:#e6e8ee; --muted:#9aa3b2; --dim:#6b7383;
@@ -931,8 +1027,13 @@ HTML_TEMPLATE = r"""<!doctype html>
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
 .wrap{max-width:1100px;margin:0 auto;padding:28px 20px 60px}
+.head{display:flex;gap:16px;align-items:flex-start;justify-content:space-between}
 h1{font-size:26px;font-weight:650;margin:0 0 4px;letter-spacing:-.01em}
 .meta{color:var(--muted);font-size:13px}
+.langsw{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;flex:none;margin-top:4px}
+.langsw button{background:var(--panel);color:var(--muted);border:0;padding:5px 11px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.langsw button+button{border-left:1px solid var(--line)}
+.langsw button[aria-pressed=true]{background:#263041;color:var(--text)}
 .hero{margin-top:22px;background:linear-gradient(135deg,#14251d,#171a21 55%);border:1px solid #23402f;border-radius:16px;padding:22px 24px}
 .hero .lead{font-size:15px;color:var(--muted)}
 .hero .big{font-size:40px;font-weight:700;color:var(--safe);line-height:1.15;margin:2px 0 6px;font-variant-numeric:tabular-nums}
@@ -994,7 +1095,7 @@ button.btn.small{padding:2px 8px;font-size:12px}
 .warn{color:var(--caution)}
 footer{margin-top:36px;color:var(--muted);font-size:13px;border-top:1px solid var(--line);padding-top:16px}
 footer ul{padding-left:18px}
-footer code,.mono{font-family:Consolas,monospace;font-size:12.5px}
+.mono{font-family:Consolas,monospace;font-size:12.5px}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);background:#263041;border:1px solid var(--accent);color:var(--text);padding:10px 16px;border-radius:10px;opacity:0;transition:.2s;pointer-events:none;max-width:90vw;font-size:14px}
 #toast.on{opacity:1;transform:translateX(-50%)}
 .empty{color:var(--muted);padding:30px;text-align:center}
@@ -1008,168 +1109,216 @@ footer code,.mono{font-family:Consolas,monospace;font-size:12.5px}
 <script>
 const D = JSON.parse(document.getElementById('data').textContent);
 const TOKEN = "__TOKEN__";
-const GB = 1024**3, MB = 1024**2;
-const LV = {
-  safe:{label:'🟢 Можно удалять', short:'Можно удалять'},
-  caution:{label:'🟡 С последствиями', short:'С последствиями'},
-  danger:{label:'🔴 Нельзя удалять', short:'Нельзя удалять'},
-  unknown:{label:'❔ Неизвестно', short:'Неизвестно'}
-};
+const GB = 1024**3, MB = 1024**2, SMALL = 100*MB;
+const LEVELS = ['safe','caution','danger','unknown'];
+const ICON = {safe:'🟢', caution:'🟡', danger:'🔴', unknown:'❔'};
+const LS_KEY = 'diskexplain.lang';
+
+// language: ?lang= in the address → the last choice made in a report → the language chosen by the app
+function pickLang(){
+  const q = new URLSearchParams(location.search).get('lang');
+  if (q && D.langs[q]) return q;
+  try { const s = localStorage.getItem(LS_KEY); if (s && D.langs[s]) return s; } catch(e) {}
+  return D.langs[D.lang] ? D.lang : Object.keys(D.langs)[0];
+}
+let lang = pickLang(), L = D.langs[lang];
+
+function R(key, vars){
+  let s = L.report[key] ?? (D.langs[D.fallback]||{report:{}}).report[key] ?? key;
+  if (vars) s = String(s).replace(/\{(\w+)\}/g, (m,k) => vars[k] ?? m);
+  return s;
+}
+function tx(v){   // text in the current language from {"ru": "...", "en": "..."} or a plain string
+  if (v == null) return '';
+  if (typeof v === 'string' || Array.isArray(v)) return v;
+  return v[lang] ?? v[D.fallback] ?? v[D.base] ?? Object.values(v)[0] ?? '';
+}
 function fmt(b){
-  if(b>=GB){const v=b/GB;return (v>=100?v.toFixed(0):v.toFixed(1)).replace('.',',')+' ГБ'}
-  if(b>=MB) return Math.round(b/MB)+' МБ';
-  if(b>=1024) return Math.round(b/1024)+' КБ';
-  return b+' Б';
+  const u = L.units;
+  if (b >= GB){ const v = b/GB; return (v>=100 ? v.toFixed(0) : v.toFixed(1)).replace('.', L.decimal)+' '+u[3]; }
+  if (b >= MB) return Math.round(b/MB)+' '+u[2];
+  if (b >= 1024) return Math.round(b/1024)+' '+u[1];
+  return b+' '+u[0];
 }
-function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function num(n){return n.toLocaleString('ru-RU')}
-function toast(t){const el=document.getElementById('toast');el.textContent=t;el.classList.add('on');clearTimeout(toast._t);toast._t=setTimeout(()=>el.classList.remove('on'),3500)}
+function num(n){ return n.toLocaleString(L.locale); }
+function plural(n, forms){
+  if (forms.length === 3){ const a = n%10, b = n%100;
+    return forms[a===1 && b!==11 ? 0 : (a>=2 && a<=4 && (b<10 || b>=20)) ? 1 : 2]; }
+  return forms[n === 1 ? 0 : 1];
+}
+function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function catName(c){ return L.categories[c] || c; }
+function levelLabel(k){ return ICON[k]+' '+L.levels[k]; }
+function titleOf(g){ return tx(g.title) + (g.kind === 'container' ? R('other_suffix') : ''); }
+function toast(t){ const el = document.getElementById('toast'); el.textContent = t; el.classList.add('on');
+  clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.remove('on'), 3500); }
 async function copyText(t){
-  try{await navigator.clipboard.writeText(t);return true}catch(e){}
-  const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();
-  let ok=false;try{ok=document.execCommand('copy')}catch(e){} ta.remove();return ok;
+  try { await navigator.clipboard.writeText(t); return true; } catch(e) {}
+  const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select();
+  let ok = false; try { ok = document.execCommand('copy'); } catch(e) {} ta.remove(); return ok;
 }
-async function openPath(oid,path){
-  if(location.protocol.startsWith('http') && TOKEN){
-    try{const r=await fetch('/open?oid='+oid,{headers:{'X-Token':TOKEN}});
-      if(r.ok){toast('Открываю в Проводнике…');return}}catch(e){}
+async function openPath(oid, path){
+  if (location.protocol.startsWith('http') && TOKEN){
+    try { const r = await fetch('/open?oid='+oid, {headers:{'X-Token':TOKEN}});
+      if (r.ok){ toast(R('toast_opening')); return; } } catch(e) {}
   }
   await copyText(path);
-  toast('Путь скопирован. Нажмите Win+R, вставьте (Ctrl+V) и Enter — откроется Проводник.');
+  toast(R('toast_copied_hint'));
 }
 
-const state={levels:new Set(['safe','caution','danger','unknown']),q:'',cat:'',small:false,sort:'size'};
-const cats=[...new Set(D.groups.map(g=>g.category))].sort((a,b)=>a.localeCompare(b,'ru'));
-const SMALL=100*MB;
+const state = {levels:new Set(LEVELS), q:'', cat:'', small:false, sort:'size'};
 
 function header(){
-  const d=D.disk, t=D.totals;
-  const safeAll=t.safe;
-  let bar='', legend='';
-  if(d){
-    const segs=[['safe',t.safe,'Можно удалять'],['caution',t.caution,'С последствиями'],['danger',t.danger,'Системное'],
-      ['unknown',t.unknown,'Неизвестно'],['other',D.other+D.unaccounted,'Прочее и неучтённое']];
-    for(const [k,v,l] of segs){const w=v/d.total*100; if(w>0) bar+=`<i style="width:${w}%;background:var(--${k})" title="${l}: ${fmt(v)}"></i>`;
-      legend+=`<span style="--c:var(--${k})">${l} — ${fmt(v)}</span>`}
-    legend+=`<span style="--c:var(--free)">Свободно — ${fmt(d.free)} из ${fmt(d.total)}</span>`;
+  const d = D.disk, t = D.totals;
+  const created = new Date(D.created);
+  const date = isNaN(created) ? D.created : created.toLocaleString(L.locale, {dateStyle:'medium', timeStyle:'short'});
+  let bar = '', legend = '';
+  if (d){
+    const segs = [['safe',t.safe,L.levels.safe],['caution',t.caution,L.levels.caution],['danger',t.danger,R('seg_danger')],
+      ['unknown',t.unknown,L.levels.unknown],['other',D.other+D.unaccounted,R('seg_other')]];
+    for (const [k,v,l] of segs){ const w = v/d.total*100;
+      if (w > 0) bar += `<i style="width:${w}%;background:var(--${k})" title="${esc(l)}: ${fmt(v)}"></i>`;
+      legend += `<span style="--c:var(--${k})">${esc(l)} — ${fmt(v)}</span>`; }
+    legend += `<span style="--c:var(--free)">${R('seg_free',{free:fmt(d.free), total:fmt(d.total)})}</span>`;
   }
+  const codes = Object.keys(D.langs);
+  const switcher = codes.length > 1 ? `<div class="langsw" role="group" aria-label="${esc(R('language'))}">${
+    codes.map(c => `<button data-lang="${c}" aria-pressed="${c===lang}" title="${esc(D.langs[c].name)}">${c.toUpperCase()}</button>`).join('')}</div>` : '';
+  const note = d ? `<div class="note">${R('disk_note',{used:fmt(d.used), total:fmt(d.total), free:fmt(d.free), scanned:fmt(D.scanned)})}${
+      D.unaccounted > GB ? R('disk_unaccounted',{size:fmt(D.unaccounted)}) : ''}${
+      D.cloud > GB ? R('disk_cloud',{size:fmt(D.cloud)}) : ''}.</div>` : '';
   return `
-  <h1>Что лежит на диске ${esc(D.root)}</h1>
-  <div class="meta">Отчёт от ${esc(D.created)} · сканирование ${String(D.duration).replace('.',',')} с · ${num(D.n_dirs)} папок, ${num(D.n_files)} файлов · программа ничего не удаляет</div>
+  <div class="head"><div>
+    <h1>${esc(R('title',{root:D.root}))}</h1>
+    <div class="meta">${esc(R('meta',{date, sec:String(D.duration).replace('.', L.decimal), dirs:num(D.n_dirs), files:num(D.n_files)}))}</div>
+  </div>${switcher}</div>
   <div class="hero">
-    <div class="lead">Можно безопасно освободить</div>
-    <div class="big">~${fmt(safeAll)}</div>
-    <div class="sub">Ещё <b>~${fmt(t.caution)}</b> — можно, но с последствиями (читайте пояснения в 🟡). ${t.unknown?`Не распознано: <b>${fmt(t.unknown)}</b> в крупных папках.`:''}</div>
-    ${d?`<div class="note">Занято ${fmt(d.used)} из ${fmt(d.total)}, свободно <b>${fmt(d.free)}</b>. Просканировано ${fmt(D.scanned)}${D.unaccounted>GB?`; ещё ~${fmt(D.unaccounted)} занято тем, что прочитать не удалось (точки восстановления, защищённые папки)`:''}${D.cloud>GB?`; ${fmt(D.cloud)} в OneDrive и других облаках хранятся только в облаке и места не занимают`:''}.</div>`:''}
+    <div class="lead">${R('hero_lead')}</div>
+    <div class="big">~${fmt(t.safe)}</div>
+    <div class="sub">${R('hero_sub',{size:fmt(t.caution)})} ${t.unknown ? R('hero_unknown',{size:fmt(t.unknown)}) : ''}</div>
+    ${note}
     <div class="diskbar">${bar}</div>
     <div class="legend">${legend}</div>
   </div>
   <div class="stats">
-    ${['safe','caution','danger','unknown'].map(k=>`<div class="stat ${k}" data-only="${k}"><div class="l">${LV[k].label}</div><div class="v">${fmt(t[k])}</div></div>`).join('')}
+    ${LEVELS.map(k => `<div class="stat ${k}" data-only="${k}"><div class="l">${esc(levelLabel(k))}</div><div class="v">${fmt(t[k])}</div></div>`).join('')}
   </div>`;
 }
 
 function startBlock(){
-  const top=D.groups.filter(g=>g.level==='safe'&&!g.inaccessible).sort((a,b)=>b.excl-a.excl).slice(0,6).filter(g=>g.excl>=50*MB);
-  if(!top.length) return '';
-  return `<section class="block start"><h2>С чего начать</h2><ol>${top.map(g=>`<li><b>${fmt(g.excl)}</b> — ${esc(g.title)}<div class="how">${esc(g.how)}</div></li>`).join('')}</ol>
-  <div class="extra">Совет: многое из списка чистится одним действием — Параметры → Система → Память → Временные файлы.</div></section>`;
+  const top = D.groups.filter(g => g.level==='safe' && !g.inaccessible).sort((a,b) => b.excl-a.excl).slice(0,6).filter(g => g.excl >= 50*MB);
+  if (!top.length) return '';
+  return `<section class="block start"><h2>${R('start_title')}</h2><ol>${
+    top.map(g => `<li><b>${fmt(g.excl)}</b> — ${esc(titleOf(g))}<div class="how">${esc(tx(g.how))}</div></li>`).join('')}</ol>
+  <div class="extra">${R('start_tip')}</div></section>`;
 }
 
 function controls(){
-  const cnt=k=>D.groups.filter(g=>g.level===k).length;
+  const cnt = k => D.groups.filter(g => g.level === k).length;
+  const cats = [...new Set(D.groups.map(g => g.category))].sort((a,b) => catName(a).localeCompare(catName(b), L.locale));
   return `<div class="controls">
-    <button class="chip" data-lv="all" aria-pressed="false">Все</button>
-    ${['safe','caution','danger','unknown'].map(k=>`<button class="chip" data-lv="${k}" aria-pressed="${state.levels.has(k)}">${LV[k].label}<span class="n">${cnt(k)}</span></button>`).join('')}
-    <select id="cat"><option value="">Все категории</option>${cats.map(c=>`<option>${esc(c)}</option>`).join('')}</select>
-    <select id="sort"><option value="size">По размеру</option><option value="excl">По «чистому» размеру</option><option value="name">По названию</option></select>
-    <input type="search" id="q" placeholder="Поиск: Chrome, Steam, node_modules, путь…">
-    <label class="chk"><input type="checkbox" id="small"> мелкие (&lt;100 МБ)</label>
+    <button class="chip" data-lv="all" aria-pressed="false">${R('all')}</button>
+    ${LEVELS.map(k => `<button class="chip" data-lv="${k}" aria-pressed="false">${esc(levelLabel(k))}<span class="n">${cnt(k)}</span></button>`).join('')}
+    <select id="cat"><option value="">${R('all_categories')}</option>${cats.map(c => `<option value="${esc(c)}">${esc(catName(c))}</option>`).join('')}</select>
+    <select id="sort"><option value="size">${R('sort_size')}</option><option value="excl">${R('sort_excl')}</option><option value="name">${R('sort_name')}</option></select>
+    <input type="search" id="q" placeholder="${esc(R('search'))}">
+    <label class="chk"><input type="checkbox" id="small"> ${esc(R('small'))}</label>
   </div><div class="count" id="count"></div><div id="list"></div>`;
 }
 
-function card(g,maxSize){
-  const m0=g.members[0];
-  const many=g.members.length>1;
-  const pct=Math.max(0.5,g.size/maxSize*100);
-  let sizeNote='';
-  if(g.kind==='container') sizeNote=`<div class="extra">Это остаток: всего в ${many?'этих папках':'папке'} ${fmt(g.members.reduce((s,m)=>s+m.total,0))}, крупное внутри разобрано отдельными строками.</div>`;
-  else if(g.kind==='unknown' && m0.total>m0.size+MB) sizeNote=`<div class="extra">Всего в папке ${fmt(m0.total)}, из них не распознано ${fmt(m0.size)} (остальное описано отдельными строками).</div>`;
-  else if(g.excl+100*MB<g.size) sizeNote=`<div class="extra">Из них ${fmt(g.size-g.excl)} описаны отдельными строками ниже/выше (например, кэш внутри).</div>`;
-  const inacc=g.inaccessible?`<div class="extra warn">Нет доступа на чтение — размер не определён. Запустите программу от имени администратора, чтобы увидеть больше.</div>`:'';
-  let body='';
-  if(g.kind==='unknown'){
-    body=`<div class="guess">Догадка: ${esc(g.guess||'')}</div>
-      <ul class="evidence">${(g.evidence||[]).map(e=>`<li>${esc(e)}</li>`).join('')}</ul>
-      <div class="howbox"><b>Что делать</b>Этой папки нет в базе знаний — не удаляйте вслепую. Если это программа или игра — удаляйте через Параметры → Приложения → Установленные приложения или через её лаунчер. Если это ваши файлы — решайте сами. Можно дописать папку в knowledge_base.json.</div>`;
+function card(g, maxSize){
+  const m0 = g.members[0], many = g.members.length > 1;
+  const pct = Math.max(0.5, g.size/maxSize*100);
+  let note = '';
+  if (g.kind === 'container') note = R(many ? 'note_container_many' : 'note_container_one', {total:fmt(g.members.reduce((s,m) => s+m.total, 0))});
+  else if (g.kind === 'unknown' && m0.total > m0.size+MB) note = R('note_unknown', {total:fmt(m0.total), size:fmt(m0.size)});
+  else if (g.excl + 100*MB < g.size) note = R('note_nested', {size:fmt(g.size-g.excl)});
+  note = note ? `<div class="extra">${note}</div>` : '';
+  const inacc = g.inaccessible ? `<div class="extra warn">${R('inaccessible')}</div>` : '';
+  let body;
+  if (g.kind === 'unknown'){
+    body = `<div class="guess">${esc(R('guess',{text:tx(g.guess)}))}</div>
+      <ul class="evidence">${(tx(g.evidence) || []).map(e => `<li>${esc(e)}</li>`).join('')}</ul>
+      <div class="howbox"><b>${R('unknown_todo_title')}</b>${esc(R('unknown_todo'))}</div>`;
   } else {
-    body=`<div class="what">${esc(g.what)}</div>${g.how?`<div class="howbox"><b>Как правильно чистить</b>${esc(g.how)}</div>`:''}`;
+    const how = tx(g.how);
+    body = `<div class="what">${esc(tx(g.what))}</div>${how ? `<div class="howbox"><b>${R('how_title')}</b>${esc(how)}</div>` : ''}`;
   }
-  const top=(!many && m0.top && m0.top.length)?`<div class="extra">${g.kind==='kb'?'Крупнейшее внутри':'Крупнейшее нераспознанное внутри'}:<div class="top">${m0.top.slice(0,6).map(([n,s])=>`<span>${esc(n)} <b>${fmt(s)}</b></span>`).join('')}</div></div>`:'';
-  const members=many?`<details class="sub"${g.members.length<=4?' open':''}><summary>${g.members.length} ${plural(g.members.length,'папка','папки','папок')}</summary><ul class="members">${
-     g.members.slice(0,60).map(m=>`<li><span class="p">${esc(m.path)}</span><span class="s">${m.inaccessible?'нет доступа':fmt(m.size)}</span><button class="btn small" data-open="${m.oid}" data-path="${esc(m.path)}">Открыть</button></li>`).join('')
-     }${g.members.length>60?`<li><span class="p">…и ещё ${g.members.length-60}</span></li>`:''}</ul></details>`:'';
+  const top = (!many && m0.top && m0.top.length) ? `<div class="extra">${R(g.kind==='kb' ? 'top_kb' : 'top_unknown')}:<div class="top">${
+    m0.top.slice(0,6).map(([n,s]) => `<span>${esc(n)} <b>${fmt(s)}</b></span>`).join('')}</div></div>` : '';
+  const members = many ? `<details class="sub"${g.members.length <= 4 ? ' open' : ''}><summary>${g.members.length} ${esc(plural(g.members.length, L.report.folders))}</summary><ul class="members">${
+     g.members.slice(0,60).map(m => `<li><span class="p">${esc(m.path)}</span><span class="s">${m.inaccessible ? R('no_access') : fmt(m.size)}</span><button class="btn small" data-open="${m.oid}" data-path="${esc(m.path)}">${R('open_small')}</button></li>`).join('')
+     }${g.members.length > 60 ? `<li><span class="p">${R('and_more',{n:g.members.length-60})}</span></li>` : ''}</ul></details>` : '';
   return `<div class="card ${g.level}">
-    <div class="row1"><span class="badge">${LV[g.level].label}</span><span class="title">${esc(g.title)}</span><span class="cat">${esc(g.category)}</span><span class="size">${g.inaccessible?'?':fmt(g.size)}</span></div>
+    <div class="row1"><span class="badge">${esc(levelLabel(g.level))}</span><span class="title">${esc(titleOf(g))}</span><span class="cat">${esc(catName(g.category))}</span><span class="size">${g.inaccessible ? '?' : fmt(g.size)}</span></div>
     <div class="bar"><i style="width:${pct}%"></i></div>
-    <div class="path">${esc(m0.path)}${many?` <span style="color:var(--dim)">+ ещё ${g.members.length-1}</span>`:''}</div>
-    ${body}${sizeNote}${inacc}${top}${members}
-    <div class="actions">${!many?`<button class="btn" data-open="${m0.oid}" data-path="${esc(m0.path)}">📂 Открыть в Проводнике</button>`:''}<button class="btn" data-copy="${esc(many?g.members.map(m=>m.path).join('\n'):m0.path)}">Копировать путь</button></div>
+    <div class="path">${esc(m0.path)}${many ? ` <span style="color:var(--dim)">${R('plus_more',{n:g.members.length-1})}</span>` : ''}</div>
+    ${body}${note}${inacc}${top}${members}
+    <div class="actions">${!many ? `<button class="btn" data-open="${m0.oid}" data-path="${esc(m0.path)}">${R('open_explorer')}</button>` : ''}<button class="btn" data-copy="${esc(many ? g.members.map(m => m.path).join('\n') : m0.path)}">${R('copy_path')}</button></div>
   </div>`;
 }
-function plural(n,a,b,c){const m10=n%10,m100=n%100;if(m10===1&&m100!==11)return a;if(m10>=2&&m10<=4&&(m100<10||m100>=20))return b;return c}
 
 function renderList(){
-  const q=state.q.trim().toLowerCase();
-  let gs=D.groups.filter(g=>state.levels.has(g.level)
-    && (!state.cat||g.category===state.cat)
-    && (state.small||g.size>=SMALL||g.inaccessible&&g.level!=='danger')
-    && (!q||(g.title+' '+g.what+' '+(g.guess||'')+' '+g.members.map(m=>m.path).join(' ')).toLowerCase().includes(q)));
-  if(state.sort==='name') gs.sort((a,b)=>a.title.localeCompare(b.title,'ru'));
-  else if(state.sort==='excl') gs.sort((a,b)=>b.excl-a.excl);
-  const max=Math.max(1,...D.groups.map(g=>g.size));
-  document.getElementById('count').textContent=`Показано ${gs.length} из ${D.groups.length}`+(state.small?'':' (мелкие скрыты)');
-  document.getElementById('list').innerHTML=gs.length?gs.map(g=>card(g,max)).join(''):'<div class="empty">Ничего не найдено</div>';
+  const q = state.q.trim().toLowerCase();
+  const gs = D.groups.filter(g => state.levels.has(g.level)
+    && (!state.cat || g.category === state.cat)
+    && (state.small || g.size >= SMALL || (g.inaccessible && g.level !== 'danger'))
+    && (!q || [titleOf(g), tx(g.what), tx(g.guess), ...g.members.map(m => m.path)].join(' ').toLowerCase().includes(q)));
+  if (state.sort === 'name') gs.sort((a,b) => titleOf(a).localeCompare(titleOf(b), L.locale));
+  else if (state.sort === 'excl') gs.sort((a,b) => b.excl-a.excl);
+  const max = Math.max(1, ...D.groups.map(g => g.size));
+  document.getElementById('count').textContent = R('shown',{n:gs.length, total:D.groups.length}) + (state.small ? '' : R('small_hidden'));
+  document.getElementById('list').innerHTML = gs.length ? gs.map(g => card(g, max)).join('') : `<div class="empty">${R('nothing')}</div>`;
 }
 
 function footer(){
   return `<footer>
-  <b>Как читать отчёт</b>
-  <ul>
-   <li>🟢 — можно удалять без вреда (кэши, временные файлы). Всё равно лучше чистить способом из подсказки, а не вручную.</li>
-   <li>🟡 — можно, но с последствиями: потеряете откат, придётся перекачивать, это ваши файлы и т.п.</li>
-   <li>🔴 — нельзя удалять вручную: сломается Windows или программы.</li>
-   <li>❔ — папки больше ${fmt(D.unknown_min)}, которых нет в базе знаний; рядом — догадка, что это.</li>
-   <li>Размер папок — логический (как в «Свойствах»). Для WinSxS он завышен из-за жёстких ссылок. Файлы OneDrive «только в облаке» не считаются.</li>
-   <li>Сумма «можно освободить» не учитывает вложенность дважды, но это оценка: часть файлов может быть занята запущенными программами.</li>
-  </ul>
-  ${D.n_inacc?`<p>Не удалось прочитать папок: <b>${num(D.n_inacc)}</b>${D.is_admin?'':' — запустите от имени администратора, чтобы увидеть больше'}. Например:</p><div class="mono">${D.inaccessible.slice(0,12).map(esc).join('<br>')}</div>`:''}
-  <p>DiskExplain · база знаний: knowledge_base.json рядом с программой — её можно дополнять.</p>
+  <b>${R('legend_title')}</b>
+  <ul>${['legend_safe','legend_caution','legend_danger','legend_unknown','legend_sizes','legend_estimate']
+      .map(k => `<li>${esc(R(k,{size:fmt(D.unknown_min)}))}</li>`).join('')}</ul>
+  ${D.n_inacc ? `<p>${R('inacc_count',{n:num(D.n_inacc)})}${D.is_admin ? '' : R('inacc_admin')}${R('inacc_examples')}</p><div class="mono">${D.inaccessible.slice(0,12).map(esc).join('<br>')}</div>` : ''}
+  <p>${esc(R('footer_kb'))} · v${esc(D.version || '')}</p>
   </footer>`;
 }
 
-const app=document.getElementById('app');
-app.innerHTML=header()+startBlock()+controls()+footer();
-document.getElementById('q').addEventListener('input',e=>{state.q=e.target.value;renderList()});
-document.getElementById('cat').addEventListener('change',e=>{state.cat=e.target.value;renderList()});
-document.getElementById('sort').addEventListener('change',e=>{state.sort=e.target.value;renderList()});
-document.getElementById('small').addEventListener('change',e=>{state.small=e.target.checked;renderList()});
-function syncChips(){document.querySelectorAll('.chip[data-lv]').forEach(b=>{const k=b.dataset.lv;b.setAttribute('aria-pressed',k==='all'?String(state.levels.size===4):String(state.levels.has(k)&&state.levels.size<4))})}
-document.querySelectorAll('.chip[data-lv]').forEach(b=>b.addEventListener('click',()=>{
-  const k=b.dataset.lv;
-  if(k==='all'||(state.levels.size===1&&state.levels.has(k))) state.levels=new Set(['safe','caution','danger','unknown']);
-  else state.levels=new Set([k]);
-  syncChips();renderList();
-}));
-document.querySelectorAll('.stat[data-only]').forEach(s=>s.addEventListener('click',()=>{
-  state.levels=new Set([s.dataset.only]);syncChips();renderList();
-  document.querySelector('.controls').scrollIntoView({behavior:'smooth'});
-}));
-document.addEventListener('click',e=>{
-  const o=e.target.closest('[data-open]'); if(o){openPath(o.dataset.open,o.dataset.path);return}
-  const c=e.target.closest('[data-copy]'); if(c){copyText(c.dataset.copy).then(()=>toast('Путь скопирован'))}
+function syncChips(){
+  document.querySelectorAll('.chip[data-lv]').forEach(b => { const k = b.dataset.lv;
+    b.setAttribute('aria-pressed', k === 'all' ? String(state.levels.size === 4) : String(state.levels.has(k) && state.levels.size < 4)); });
+}
+
+function mount(){
+  document.documentElement.lang = lang;
+  document.title = 'DiskExplain — ' + R('title',{root:D.root});
+  const app = document.getElementById('app');
+  app.innerHTML = header() + startBlock() + controls() + footer();
+  const q = document.getElementById('q'), cat = document.getElementById('cat'),
+        sort = document.getElementById('sort'), small = document.getElementById('small');
+  q.value = state.q; cat.value = state.cat; sort.value = state.sort; small.checked = state.small;
+  q.addEventListener('input', e => { state.q = e.target.value; renderList(); });
+  cat.addEventListener('change', e => { state.cat = e.target.value; renderList(); });
+  sort.addEventListener('change', e => { state.sort = e.target.value; renderList(); });
+  small.addEventListener('change', e => { state.small = e.target.checked; renderList(); });
+  syncChips(); renderList();
+}
+
+document.addEventListener('click', e => {
+  const lb = e.target.closest('[data-lang]');
+  if (lb){ lang = lb.dataset.lang; L = D.langs[lang];
+    try { localStorage.setItem(LS_KEY, lang); } catch(err) {}
+    mount(); return; }
+  const chip = e.target.closest('.chip[data-lv]');
+  if (chip){ const k = chip.dataset.lv;
+    state.levels = (k === 'all' || (state.levels.size === 1 && state.levels.has(k))) ? new Set(LEVELS) : new Set([k]);
+    syncChips(); renderList(); return; }
+  const stat = e.target.closest('.stat[data-only]');
+  if (stat){ state.levels = new Set([stat.dataset.only]); syncChips(); renderList();
+    document.querySelector('.controls').scrollIntoView({behavior:'smooth'}); return; }
+  const o = e.target.closest('[data-open]');
+  if (o){ openPath(o.dataset.open, o.dataset.path); return; }
+  const c = e.target.closest('[data-copy]');
+  if (c){ copyText(c.dataset.copy).then(() => toast(R('toast_copied'))); }
 });
-syncChips();renderList();
+mount();
 </script>
 </body>
 </html>
@@ -1179,15 +1328,15 @@ syncChips();renderList();
 def render_html(report: dict, token: str = "") -> str:
     data = {k: v for k, v in report.items() if not k.startswith("_")}
     js = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
-    # данные подставляем последними: иначе путь или имя файла с текстом «__TOKEN__» испортил бы отчёт
-    return (HTML_TEMPLATE.replace("__TOKEN__", token)
-            .replace("__ROOT__", html.escape(report["root"]))
-            .replace("__DATA__", js))
+    # data goes in last: otherwise a path or file name containing "__TOKEN__" would break the page
+    return HTML_TEMPLATE.replace("__TOKEN__", token).replace("__DATA__", js)
 
 
-# ───────────────────────── локальный сервер ─────────────────────────
+# ───────────────────────── local server ─────────────────────────
 
-def serve(report: dict, open_browser: bool):
+def serve(report: dict, open_browser: bool, T: Texts):
+    """Serves the report on 127.0.0.1 so "Open in Explorer" can work.
+    Only folders listed in the report can be opened, and only with the page's random token."""
     token = secrets.token_urlsafe(24)
     open_map = report["_open_map"]
     page = render_html(report, token).encode("utf-8")
@@ -1202,9 +1351,8 @@ def serve(report: dict, open_browser: bool):
             self.wfile.write(body)
 
         def do_GET(self):
-            host = self.headers.get("Host", "")
-            if host != f"127.0.0.1:{self.server.server_address[1]}":
-                return self._send(403, b"forbidden")
+            if self.headers.get("Host", "") != f"127.0.0.1:{self.server.server_address[1]}":
+                return self._send(403, b"forbidden")       # protects against DNS rebinding
             u = urlparse(self.path)
             if u.path in ("/", "/index.html"):
                 return self._send(200, page, "text/html; charset=utf-8")
@@ -1234,9 +1382,9 @@ def serve(report: dict, open_browser: bool):
 
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     url = f"http://127.0.0.1:{srv.server_address[1]}/"
-    print(f"\nОтчёт открыт в браузере: {url}")
-    print("Кнопки «Открыть в Проводнике» работают, пока это окно открыто.")
-    print("Закройте окно (или нажмите Ctrl+C), когда закончите.\n", flush=True)
+    print("\n" + T("cli", "server_url", url=url))
+    print(T("cli", "server_keep"))
+    print(T("cli", "server_close") + "\n", flush=True)
     if open_browser:
         webbrowser.open(url)
     try:
@@ -1261,69 +1409,98 @@ def normalize_root(arg: str) -> str:
     return a
 
 
+def check_kb(kb_path: str, langs: dict, T: Texts) -> int:
+    try:
+        kb = KnowledgeBase(kb_path, build_profiles())
+    except (OSError, ValueError, KeyError, TypeError) as ex:
+        print(T("cli", "kb_error", path=kb_path, err=ex), file=sys.stderr)
+        return 1
+    errors = [f"{eid}: unknown category '{e['category']}' in lang/{c}.json"
+              for eid, e in kb.entries.items() for c, L in langs.items() if e["category"] not in L.data["categories"]]
+    if errors:
+        print(T("cli", "kb_error", path=kb_path, err="; ".join(errors[:5])), file=sys.stderr)
+        return 1
+    levels = Counter(e["level"] for e in kb.entries.values())
+    print(T("cli", "kb_ok", n=len(kb.entries), safe=levels["safe"], caution=levels["caution"], danger=levels["danger"]))
+    for code in langs:
+        if code == kb.base_lang:
+            continue
+        missing = kb.missing_translations(code)
+        if missing:
+            print(T("cli", "kb_missing", lang=code, n=len(missing), ids=", ".join(missing[:8])))
+        else:
+            print(T("cli", "kb_complete", lang=code))
+    return 0
+
+
 def main(argv=None):
-    ap = argparse.ArgumentParser(
-        prog="diskexplain",
-        description="Анализатор диска, который объясняет, что лежит в папках. Ничего не удаляет.")
-    ap.add_argument("root", nargs="?", default="", help="что сканировать (по умолчанию C:\\)")
-    ap.add_argument("--kb", default=os.path.join(APP_DIR, "knowledge_base.json"), help="путь к базе знаний")
-    ap.add_argument("--out", help="куда сохранить HTML-отчёт (по умолчанию папка reports рядом с программой)")
-    ap.add_argument("--json", dest="json_out", help="дополнительно сохранить сырые данные в JSON")
-    ap.add_argument("--unknown-min-gb", type=float, default=1.0, help="порог для «❔ неизвестно», ГБ (по умолчанию 1)")
-    ap.add_argument("--no-open", action="store_true", help="не открывать отчёт в браузере")
-    ap.add_argument("--no-server", action="store_true",
-                    help="не запускать локальный сервер (кнопка «Открыть в Проводнике» будет копировать путь)")
-    ap.add_argument("--no-guess", action="store_true", help="не угадывать владельцев неизвестных папок (быстрее)")
-    ap.add_argument("-q", "--quiet", action="store_true", help="без индикатора прогресса")
-    ap.add_argument("--check-kb", action="store_true", help="только проверить базу знаний на ошибки и выйти")
-    ap.add_argument("--version", action="version", version=f"DiskExplain {__version__}")
+    argv = sys.argv[1:] if argv is None else argv
+    langs = load_languages()
+    pre = argparse.ArgumentParser(add_help=False)
+    pre.add_argument("--lang", default="auto")
+    requested = pre.parse_known_args(argv)[0].lang
+    lang = choose_language(requested, langs)
+    T = langs[lang]
+    if requested.lower() not in ("auto", lang):
+        print(T("cli", "lang_unknown", req=requested, lang=lang, available=", ".join(langs)), file=sys.stderr)
+
+    def h(key):
+        return T("help", key).replace("%", "%%")
+
+    ap = argparse.ArgumentParser(prog="diskexplain", description=T("help", "description"))
+    ap.add_argument("root", nargs="?", default="", help=h("root"))
+    ap.add_argument("--lang", default="auto", help=h("lang"))
+    ap.add_argument("--kb", default=os.path.join(APP_DIR, "knowledge_base.json"), help=h("kb"))
+    ap.add_argument("--out", help=h("out"))
+    ap.add_argument("--json", dest="json_out", help=h("json"))
+    ap.add_argument("--unknown-min-gb", type=float, default=1.0, help=h("unknown_min_gb"))
+    ap.add_argument("--no-open", action="store_true", help=h("no_open"))
+    ap.add_argument("--no-server", action="store_true", help=h("no_server"))
+    ap.add_argument("--no-guess", action="store_true", help=h("no_guess"))
+    ap.add_argument("-q", "--quiet", action="store_true", help=h("quiet"))
+    ap.add_argument("--check-kb", action="store_true", help=h("check_kb"))
+    ap.add_argument("--version", action="version", version=f"DiskExplain {__version__}", help=h("version"))
     args = ap.parse_args(argv)
 
     if args.check_kb:
-        try:
-            kb = KnowledgeBase(args.kb, build_profiles())
-        except (OSError, ValueError, KeyError, TypeError) as ex:
-            print(f"Ошибка в базе знаний {args.kb}: {ex}", file=sys.stderr)
-            return 1
-        levels = Counter(e["level"] for e in kb.entries.values())
-        print(f"База знаний в порядке. Записей: {len(kb.entries)} "
-              f"(🟢 {levels['safe']}, 🟡 {levels['caution']}, 🔴 {levels['danger']}).")
-        return 0
+        return check_kb(args.kb, langs, T)
 
     root = normalize_root(args.root)
     if not os.path.isdir(root):
-        print(f"Папка или диск не найдены: {root}", file=sys.stderr)
+        print(T("cli", "not_found", root=root), file=sys.stderr)
         return 2
     profiles = build_profiles()
     try:
         kb = KnowledgeBase(args.kb, profiles)
     except (OSError, ValueError, KeyError, TypeError) as ex:
-        print(f"Не удалось загрузить базу знаний {args.kb}: {ex}", file=sys.stderr)
+        print(T("cli", "kb_error", path=args.kb, err=ex), file=sys.stderr)
         return 2
 
-    print(f"DiskExplain — сканирую {root}  (записей в базе знаний: {len(kb.entries)})")
-    print("Программа ничего не удаляет, только читает размеры.")
+    print(T("cli", "scanning", root=root, n=len(kb.entries)))
+    print(T("cli", "never_deletes"))
     if IS_WIN and not is_admin():
-        print("Подсказка: от имени администратора будет видно больше системных папок.")
+        print(T("cli", "admin_hint"))
     t0 = time.monotonic()
-    sc = Scanner(kb, root, int(args.unknown_min_gb * GB), progress=not args.quiet)
+    sc = Scanner(kb, root, int(args.unknown_min_gb * GB), progress=not args.quiet, texts=T)
     try:
         sc.run()
+    except PermissionError:
+        print(T("cli", "no_access", root=root), file=sys.stderr)
+        return 2
     except KeyboardInterrupt:
-        print("\nПрервано.", file=sys.stderr)
+        print("\n" + T("cli", "interrupted"), file=sys.stderr)
         return 130
     dur = time.monotonic() - t0
-    nd, nf = f"{sc.n_dirs:,}".replace(",", " "), f"{sc.n_files:,}".replace(",", " ")
-    print(f"Готово за {dur:.0f} с: {nd} папок, {nf} файлов, {fmt_size(sc.total)}.")
+    print(T("cli", "done", sec=f"{dur:.0f}", dirs=f"{sc.n_dirs:,}".replace(",", " "),
+            files=f"{sc.n_files:,}".replace(",", " "), size=T.size(sc.total)))
     if not args.no_guess:
-        print("Разбираю неизвестные папки…")
-    report = build_report(sc, kb, root, profiles, dur, guess=not args.no_guess)
+        print(T("cli", "analyzing"))
+    report = build_report(sc, kb, root, profiles, dur, langs, lang, guess=not args.no_guess)
 
     t = report["totals"]
-    print(f"\n  🟢 Можно безопасно освободить: ~{fmt_size(t['safe'])}")
-    print(f"  🟡 С последствиями:            ~{fmt_size(t['caution'])}")
-    print(f"  🔴 Системное, не трогать:       {fmt_size(t['danger'])}")
-    print(f"  ❔ Неизвестно:                  {fmt_size(t['unknown'])}")
+    print()
+    for lv in ("safe", "caution", "danger", "unknown"):
+        print(T("cli", "sum_" + lv, size=T.size(t[lv])))
 
     page = render_html(report)
     if args.out:
@@ -1334,7 +1511,7 @@ def main(argv=None):
     else:
         drive = re.sub(r"[^A-Za-z0-9]", "", root)[:10] or "root"
         name = f"diskexplain_{drive}_{dt.datetime.now():%Y-%m-%d_%H%M%S}.html"
-        # если рядом с программой писать нельзя (например, она лежит в Program Files) — сохраняем во временную папку
+        # if the app folder is not writable (e.g. it lives in Program Files), use the temp folder
         for folder in (os.path.join(APP_DIR, "reports"), os.path.join(os.environ.get("TEMP", APP_DIR), "DiskExplain")):
             out = os.path.join(folder, name)
             try:
@@ -1345,20 +1522,20 @@ def main(argv=None):
             except OSError:
                 continue
         else:
-            print("Не удалось сохранить отчёт ни рядом с программой, ни во временной папке.", file=sys.stderr)
+            print(T("cli", "save_failed"), file=sys.stderr)
             return 1
-    print(f"\nОтчёт сохранён: {out}")
+    print("\n" + T("cli", "saved", path=out))
     if args.json_out:
         data = {k: v for k, v in report.items() if not k.startswith("_")}
         with open(args.json_out, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=1)
-        print(f"Данные JSON: {args.json_out}")
+        print(T("cli", "json_saved", path=args.json_out))
 
     if args.no_server:
         if not args.no_open:
             webbrowser.open(pathlib.Path(out).as_uri())
         return 0
-    serve(report, open_browser=not args.no_open)
+    serve(report, open_browser=not args.no_open, T=T)
     return 0
 
 
