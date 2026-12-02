@@ -16,6 +16,7 @@ WizTree and WinDirStat show *how much* space folders take. DiskExplain tells you
 - 📚 **380+ known folders**: Windows, browsers, games and launchers, GPU caches, messengers, dev tools (`node_modules`, `.venv`, npm/pip/Gradle caches…) and more.
 - 🚦 **A clear label for every folder**: 🟢 safe to delete · 🟡 has consequences · 🔴 do not delete · ❔ unknown (with a guess of what it is).
 - 📊 **HTML report** that opens automatically: "you can safely free up ~XX GB", filters, search, "Open in Explorer", light and dark theme.
+- 💽 **All drives at once**: with several drives the program asks which to scan and shows one report with a drive switcher.
 - 📈 **What changed**: what grew, shrank, appeared or disappeared — since the last scan, a week or a month ago.
 - 🌐 **English and Russian.** The language follows your Windows display language and can be switched in the report with one click.
 - 📦 **One small file.** `DiskExplain.exe` is about 1.3 MB, needs no installation and nothing else.
@@ -26,7 +27,7 @@ WizTree and WinDirStat show *how much* space folders take. DiskExplain tells you
 Requires **Windows 10/11**.
 
 1. Download **`DiskExplain.exe`** from the [latest release](https://github.com/not-frontee/DiskExplain/releases/latest).
-2. Double-click it.
+2. Double-click it. With several drives it asks which to scan: Enter = all.
 3. The report opens in your browser in a few seconds (longer on an HDD). Keep the console window open while you read it: the "Open in Explorer" buttons work through it (it closes itself after 30 minutes without using the report).
 
 To scan another drive or folder, drag it onto `DiskExplain.exe`, or run `DiskExplain.exe D:\` from the command line. After `DiskExplain.exe --install-menu` the right-click menu of folders and drives has "Scan with DiskExplain". Run as administrator to see more system folders.
@@ -44,6 +45,7 @@ To scan another drive or folder, drag it onto `DiskExplain.exe`, or run `DiskExp
 | `--out file.html` | where to save the report (default: the `reports` folder next to the program) |
 | `--json file.json` | also save raw data as JSON |
 | `--kb file.json` | use a different knowledge base |
+| `--all` | scan all local drives without asking |
 | `--threads N` | number of scan threads (default: up to 8 on an SSD, 1 on a hard disk) |
 | `--no-open` | do not open the report in a browser |
 | `--no-server` | no local server: "Open in Explorer" copies the path instead |

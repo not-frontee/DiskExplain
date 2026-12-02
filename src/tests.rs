@@ -594,3 +594,26 @@ fn vs_code_entries_match() {
     assert_eq!(id(format!("{}\\Code\\logs", appdata)).as_deref(), Some("vscode_logs"));
     assert_eq!(id(format!("{}\\Code - Insiders\\Cache", appdata)).as_deref(), Some("vscode_insiders_cache"));
 }
+
+#[test]
+fn several_drives() {
+    let drives = vec!["C:\\".to_string(), "D:\\".to_string(), "E:\\".to_string()];
+    assert_eq!(pick_drives("\n", &drives).unwrap(), drives);
+    assert_eq!(pick_drives("d", &drives).unwrap(), ["D:\\"]);
+    assert_eq!(pick_drives("C:, E:", &drives).unwrap(), ["C:\\", "E:\\"]);
+    assert_eq!(pick_drives("св", &drives).unwrap(), ["C:\\", "D:\\"]); // Russian layout: с = C, в = D
+    assert_eq!(pick_drives("cc", &drives).unwrap(), ["C:\\"]);
+    assert_eq!(pick_drives("x", &drives), Err("x".to_string()));
+    assert!(parse_args(&["--all".into()]).unwrap().all);
+    // one page: languages once, ids unique across drives
+    let r = |root: &str| json!({"root": root, "version": "x", "langs": {"en": {}}, "lang": "en",
+        "groups": [{"key": "kb:a", "members": [{"oid": 1, "path": root}]}]});
+    let (a, mut b) = (r("C:\\"), r("D:\\"));
+    shift_oids(&mut b, 5);
+    assert_eq!(b["groups"][0]["members"][0]["oid"], 6);
+    let all = combine(vec![a, b]);
+    assert_eq!(all["drives"].as_array().unwrap().len(), 2);
+    assert!(all["drives"][0]["langs"].is_null() && !all["langs"].is_null());
+    assert_eq!(all["version"], "x");
+    assert!(render_html(&all, "").contains("\"drives\""));
+}

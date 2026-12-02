@@ -45,7 +45,8 @@
     "help": "show this help and exit",
     "no_history": "do not compare with the previous scan and do not remember this one",
     "install_menu": "add \"Scan with DiskExplain\" to the right-click menu of folders and drives",
-    "uninstall_menu": "remove it from the menu"
+    "uninstall_menu": "remove it from the menu",
+    "all": "scan all local drives at once (on a double-click the program asks)"
   },
 
   "cli": {
@@ -87,7 +88,12 @@
     "menu_installed": "Done: \"{label}\" is now in the right-click menu of folders and drives. In Windows 11 it is under \"Show more options\". To remove it: DiskExplain.exe --uninstall-menu",
     "menu_removed": "\"{label}\" was removed from the menu.",
     "menu_failed": "Could not change the menu: {err}",
-    "server_idle": "The report was not used for {min} minutes, so the server stopped and you can close this window. \"Open in Explorer\" buttons now copy the path; run the program again to make them open folders."
+    "server_idle": "The report was not used for {min} minutes, so the server stopped and you can close this window. \"Open in Explorer\" buttons now copy the path; run the program again to make them open folders.",
+    "drives_found": "Drives found: {list}.",
+    "drive_item": "{drive} ({used} used of {total})",
+    "drives_ask": "Which to scan? Enter = all, or type letters (e.g. C or CD): ",
+    "drives_bad": "There is no drive \"{x}\". Try again.",
+    "sum_all": "Across {n} drives you can safely free up: ~{size}"
   },
 
   "guess": {
@@ -245,6 +251,9 @@
     "kb_help": "Help the knowledge base",
     "kb_help_title": "Opens a ready issue on GitHub: the path (with %USERPROFILE% instead of your name), size and guess. Whether to send it is up to you.",
     "free_line": "Used {used} of {total}, free {free}.",
-    "tech_title": "Technical details"
+    "tech_title": "Technical details",
+    "title_all": "What is on all drives",
+    "drive_all": "All drives",
+    "drive_free": "free up ~{size}"
   }
 }

@@ -99,7 +99,7 @@ fn check_kb(kb_text: Result<String, String>, kb_name: &str, langs: &[Lang], l: &
 fn usage(l: &Lang) -> String {
     let u = l.s("help", "usage");
     let pad = " ".repeat(u.chars().count() + 18);
-    format!("{}: DiskExplain.exe [root] [--lang LANG] [--kb KB] [--out OUT] [--json JSON] [--unknown-min-gb GB]\n{}[--threads N] [--no-open] [--no-server] [--no-history] [--install-menu] [--uninstall-menu] [-q] [--check-kb] [--version] [-h]", u, pad)
+    format!("{}: DiskExplain.exe [root] [--lang LANG] [--kb KB] [--out OUT] [--json JSON] [--unknown-min-gb GB]\n{}[--all] [--threads N] [--no-open] [--no-server] [--no-history] [--install-menu] [--uninstall-menu] [-q] [--check-kb] [--version] [-h]", u, pad)
 }
 
 fn print_help(l: &Lang) {
@@ -112,7 +112,7 @@ fn print_help(l: &Lang) {
     println!("{}:", opts);
     let rows = [
         ("-h, --help", h("help")), ("--lang LANG", h("lang")), ("--kb KB", h("kb")), ("--out OUT", h("out")),
-        ("--json JSON", h("json")), ("--unknown-min-gb GB", h("unknown_min_gb")), ("--threads N", h("threads")), ("--no-open", h("no_open")),
+        ("--json JSON", h("json")), ("--unknown-min-gb GB", h("unknown_min_gb")), ("--all", h("all")), ("--threads N", h("threads")), ("--no-open", h("no_open")),
         ("--no-server", h("no_server")), ("--no-history", h("no_history")), ("--install-menu", h("install_menu")), ("--uninstall-menu", h("uninstall_menu")), ("-q, --quiet", h("quiet")),
         ("--check-kb", h("check_kb")), ("--version", h("version")),
     ];
@@ -163,6 +163,7 @@ struct Args {
     json: Option<String>,
     min_gb: f64,
     threads: Option<usize>,
+    all: bool,
     no_open: bool,
     no_server: bool,
     install_menu: bool,
@@ -193,7 +194,7 @@ impl ArgError {
 }
 
 fn parse_args(args: &[String]) -> Result<Args, ArgError> {
-    let mut a = Args { root: String::new(), lang: "auto".into(), kb: None, out: None, json: None, min_gb: 1.0, threads: None,
+    let mut a = Args { root: String::new(), lang: "auto".into(), kb: None, out: None, json: None, min_gb: 1.0, threads: None, all: false,
         no_open: false, no_server: false, install_menu: false, uninstall_menu: false, no_history: false, quiet: false, check_kb: false, help: false, version: false };
     let mut root_set = false;
     let mut i = 0;
@@ -229,6 +230,7 @@ fn parse_args(args: &[String]) -> Result<Args, ArgError> {
                 let n: usize = v.trim().parse().map_err(|_| ArgError::NotANumber(name.to_string(), v.clone()))?;
                 a.threads = Some(n.clamp(1, 64));
             }
+            "--all" => a.all = true,
             "--no-open" => a.no_open = true,
             "--no-server" => a.no_server = true,
             "--install-menu" => a.install_menu = true,
@@ -303,13 +305,7 @@ fn run(argv: &[String]) -> i32 {
         return check_kb(kb_text, &kb_name, &langs, l);
     }
 
-    let root = normalize_root(&args.root);
-    let rp = Path::new(&root);
-    if !rp.is_dir() {
-        let key = if rp.exists() { "not_a_folder" } else { "not_found" };
-        eprintln!("{}", l.t("cli", key, &[("root", &root)]));
-        return 2;
-    }
+    let Some(roots) = choose_roots(&args, l) else { return 2 };
     let profiles = build_profiles();
     let kb = match kb_text.and_then(|t| KnowledgeBase::load(&t, &profiles)) {
         Ok(k) => k,
@@ -319,35 +315,39 @@ fn run(argv: &[String]) -> i32 {
         }
     };
 
-    println!("{}", l.t("cli", "scanning", &[("root", &root), ("n", &kb.entries.len().to_string())]));
     println!("{}", l.s("cli", "never_deletes"));
     if !is_admin() {
         println!("{}", l.s("cli", "admin_hint"));
     }
-    let t0 = Instant::now();
-    let unknown_min = (args.min_gb.max(0.0) * GB as f64) as u64;
-    let mut sc = Scanner::new(&kb, unknown_min, if args.quiet { None } else { Some(l) });
-    let threads = args.threads.unwrap_or_else(|| default_threads(&root));
-    let ok = if threads > 1 { sc.run_parallel(&root, threads) } else { sc.run(&root) };
-    if !ok {
-        eprintln!("{}", l.t("cli", "no_access", &[("root", &root)]));
+    let stamp = local_stamp(); // one time for the report name and the history
+    let mut reports: Vec<Value> = vec![];
+    let mut open_map: Vec<(String, bool)> = vec![];
+    for root in &roots {
+        let ctx = ScanCtx { args: &args, kb: &kb, profiles: &profiles, langs: &langs, lang: &lang, stamp: &stamp };
+        match scan_one(root, &ctx, l) {
+            Some((mut report, items)) => {
+                // "Open in Explorer" ids stay unique when several drives share one page
+                shift_oids(&mut report, open_map.len());
+                open_map.extend(items);
+                reports.push(report);
+            }
+            None if roots.len() == 1 => return 2,
+            None => {}
+        }
+    }
+    if reports.is_empty() {
         return 2;
     }
-    let dur = t0.elapsed().as_secs_f64();
-    println!("{}", l.t("cli", "done", &[("sec", &format!("{:.0}", dur)), ("dirs", &group_digits(sc.n_dirs)), ("files", &group_digits(sc.n_files)), ("size", &l.size(sc.total))]));
-    println!("{}", l.s("cli", "analyzing"));
-    let mut report = build_report(&sc, &kb, &root, &profiles, dur, &langs, &lang);
-    println!();
-    for lv in ["safe", "caution", "danger", "unknown"] {
-        println!("{}", l.t("cli", &format!("sum_{}", lv), &[("size", &l.size(report["totals"][lv].as_u64().unwrap_or(0)))]));
+    let several = reports.len() > 1;
+    if several {
+        let safe: u64 = reports.iter().map(|r| r["totals"]["safe"].as_u64().unwrap_or(0)).sum();
+        println!("\n{}", l.t("cli", "sum_all", &[("n", &reports.len().to_string()), ("size", &l.size(safe))]));
     }
-    let stamp = local_stamp(); // one time for the report name and the history
-    if !args.no_history {
-        compare_with_history(&mut report, &root, &stamp, l);
-    }
+    let report = if several { combine(reports) } else { reports.remove(0) };
+    let name_root = if several { "all".to_string() } else { report["root"].as_str().unwrap_or("").to_string() };
 
     let page = render_html(&report, "");
-    let out = match save_page(&page, args.out.as_deref(), &root, &stamp, &exe_dir, l) {
+    let out = match save_page(&page, args.out.as_deref(), &name_root, &stamp, &exe_dir, l) {
         Some(p) => p,
         None => return 1,
     };
@@ -367,8 +367,119 @@ fn run(argv: &[String]) -> i32 {
         }
         return 0;
     }
-    let open_map: Vec<(String, bool)> = sc.items.iter().map(|it| (it.path.clone(), it.is_file)).collect();
     serve(&report, open_map, !args.no_open, l)
+}
+
+/// Which folders or drives to scan: the one given; all local drives with --all; on a double-click
+/// with several drives the user is asked; otherwise the system drive.
+fn choose_roots(args: &Args, l: &Lang) -> Option<Vec<String>> {
+    if !args.root.is_empty() && !args.all {
+        let root = normalize_root(&args.root);
+        let rp = Path::new(&root);
+        if !rp.is_dir() {
+            let key = if rp.exists() { "not_a_folder" } else { "not_found" };
+            eprintln!("{}", l.t("cli", key, &[("root", &root)]));
+            return None;
+        }
+        return Some(vec![root]);
+    }
+    let drives = fixed_drives();
+    if drives.is_empty() {
+        return Some(vec![normalize_root("")]);
+    }
+    if args.all {
+        return Some(drives);
+    }
+    if drives.len() > 1 && own_console() {
+        return Some(ask_drives(&drives, l));
+    }
+    Some(vec![normalize_root("")])
+}
+
+/// "Found drives: C: (…), D: (…). Which to scan? Enter = all, or letters".
+fn ask_drives(drives: &[String], l: &Lang) -> Vec<String> {
+    let list: Vec<String> = drives
+        .iter()
+        .map(|d| {
+            let name = d.trim_end_matches('\\');
+            match disk_usage(d) {
+                Some((t, u, _)) => l.t("cli", "drive_item", &[("drive", name), ("used", &l.size(u)), ("total", &l.size(t))]),
+                None => name.to_string(),
+            }
+        })
+        .collect();
+    println!("{}", l.t("cli", "drives_found", &[("list", &list.join(", "))]));
+    loop {
+        print!("{}", l.s("cli", "drives_ask"));
+        let _ = std::io::stdout().flush();
+        let mut s = String::new();
+        if std::io::stdin().read_line(&mut s).unwrap_or(0) == 0 {
+            return drives.to_vec();
+        }
+        match pick_drives(&s, drives) {
+            Ok(v) => return v,
+            Err(x) => println!("{}", l.t("cli", "drives_bad", &[("x", &x)])),
+        }
+    }
+}
+
+/// The drives the user typed: "" = all, "C", "cd", "C D", "C:, E:"… Letters typed in the Russian
+/// layout count as the same keys ("с" = C, "в" = D, "у" = E). Err = a letter with no such drive.
+pub(crate) fn pick_drives(input: &str, drives: &[String]) -> Result<Vec<String>, String> {
+    const RU: &str = "йцукенгшщзфывапролдячсмить";
+    const EN: &str = "QWERTYUIOPASDFGHJKLZXCVBNM";
+    let mut out: Vec<String> = vec![];
+    for c in input.chars().filter(|c| c.is_alphabetic()) {
+        let lc = c.to_lowercase().next().unwrap_or(c);
+        let key = match RU.chars().position(|r| r == lc) {
+            Some(i) => EN.chars().nth(i).unwrap_or(c),
+            None => c.to_ascii_uppercase(),
+        };
+        match drives.iter().find(|d| d.to_ascii_uppercase().starts_with(key)) {
+            Some(d) if !out.contains(d) => out.push(d.clone()),
+            Some(_) => {}
+            None => return Err(c.to_string()),
+        }
+    }
+    Ok(if out.is_empty() { drives.to_vec() } else { out })
+}
+
+/// What one scan needs besides the folder.
+struct ScanCtx<'a> {
+    args: &'a Args,
+    kb: &'a KnowledgeBase,
+    profiles: &'a [Profile],
+    langs: &'a [Lang],
+    lang: &'a str,
+    stamp: &'a str,
+}
+
+/// Scans one folder or drive and builds its report (with the comparison with earlier scans).
+/// Also returns the paths behind "Open in Explorer" ids. None after printing the error.
+fn scan_one(root: &str, c: &ScanCtx, l: &Lang) -> Option<(Value, Vec<(String, bool)>)> {
+    println!("\n{}", l.t("cli", "scanning", &[("root", root), ("n", &c.kb.entries.len().to_string())]));
+    let t0 = Instant::now();
+    let unknown_min = (c.args.min_gb.max(0.0) * GB as f64) as u64;
+    let mut sc = Scanner::new(c.kb, unknown_min, if c.args.quiet { None } else { Some(l) });
+    let threads = c.args.threads.unwrap_or_else(|| default_threads(root));
+    let ok = if threads > 1 { sc.run_parallel(root, threads) } else { sc.run(root) };
+    if !ok {
+        eprintln!("{}", l.t("cli", "no_access", &[("root", root)]));
+        return None;
+    }
+    let dur = t0.elapsed().as_secs_f64();
+    println!("{}", l.t("cli", "done", &[("sec", &format!("{:.0}", dur)), ("dirs", &group_digits(sc.n_dirs)), ("files", &group_digits(sc.n_files)), ("size", &l.size(sc.total))]));
+    println!("{}", l.s("cli", "analyzing"));
+    let mut report = build_report(&sc, c.kb, root, c.profiles, dur, c.langs, c.lang);
+    println!();
+    for lv in ["safe", "caution", "danger", "unknown"] {
+        println!("{}", l.t("cli", &format!("sum_{}", lv), &[("size", &l.size(report["totals"][lv].as_u64().unwrap_or(0)))]));
+    }
+    if !c.args.no_history {
+        compare_with_history(&mut report, root, c.stamp, l);
+    }
+    let items = sc.items.iter().map(|it| (it.path.clone(), it.is_file)).collect();
+    Some((report, items))
 }
 
 /// Adds "what changed since the last scan" to the report and remembers this scan.

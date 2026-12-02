@@ -135,6 +135,36 @@ fn anon_vars(profiles: &[Profile]) -> Value {
     json!(v.into_iter().map(|(p, k)| json!([p, k])).collect::<Vec<_>>())
 }
 
+/// "Open in Explorer" ids of a report moved by `by` (several drives share one list of paths).
+pub(crate) fn shift_oids(report: &mut Value, by: usize) {
+    if by == 0 {
+        return;
+    }
+    for g in report["groups"].as_array_mut().into_iter().flatten() {
+        for m in g["members"].as_array_mut().into_iter().flatten() {
+            if let Some(o) = m["oid"].as_u64() {
+                m["oid"] = json!(o + by as u64);
+            }
+        }
+    }
+}
+
+/// Several drives in one page: {"drives": [report, …]} plus what they share (languages once).
+/// The page shows each drive and "All drives" (the same folder kind on several drives = one card).
+pub(crate) fn combine(mut reports: Vec<Value>) -> Value {
+    let first = reports[0].clone();
+    for r in reports.iter_mut() {
+        if let Some(o) = r.as_object_mut() {
+            o.remove("langs");
+        }
+    }
+    let mut out = json!({ "drives": reports });
+    for k in ["langs", "lang", "fallback", "base", "anon", "repo", "version", "created", "is_admin", "unknown_min"] {
+        out[k] = first[k].clone();
+    }
+    out
+}
+
 pub(crate) fn render_html(report: &Value, token: &str) -> String {
     // "<" only occurs inside JSON strings, where < means the same character: this way no
     // file name can end the <script> block or open an HTML comment inside it

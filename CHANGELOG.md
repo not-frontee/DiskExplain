@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/), versions: [Semantic Versioning](https://semver.org/).
 
+## 2.3.0 — 2026-12-03
+
+### Added
+- **All drives in one report.** On a double-click with several local drives the program asks which to scan
+  (Enter = all, or letters such as `CD`; the Russian keyboard layout works too). `--all` scans all of them
+  without asking. The report has a tile for every drive and "All drives": totals add up, and the same kind of
+  folder on several drives (Recycle Bin, Steam games…) is one card with all its paths. "What changed" is kept
+  per drive.
+
 ## 2.2.1 — 2026-12-03
 
 ### Added

@@ -5,6 +5,8 @@ use super::*;
 
 #[link(name = "kernel32")]
 extern "system" {
+    fn GetLogicalDrives() -> u32;
+    fn GetDriveTypeW(root: *const u16) -> u32;
     fn GetUserDefaultUILanguage() -> u16;
     fn GetDiskFreeSpaceExW(dir: *const u16, free_caller: *mut u64, total: *mut u64, total_free: *mut u64) -> i32;
     fn GetCompressedFileSizeW(name: *const u16, high: *mut u32) -> u32;
@@ -313,6 +315,17 @@ pub(crate) fn uninstall_context_menu() -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Local fixed drives ("C:\\", "D:\\"…): no network, removable or optical drives.
+pub(crate) fn fixed_drives() -> Vec<String> {
+    const DRIVE_FIXED: u32 = 3;
+    let mask = unsafe { GetLogicalDrives() };
+    (0..26u8)
+        .filter(|i| mask & (1 << i) != 0)
+        .map(|i| format!("{}:\\", (b'A' + i) as char))
+        .filter(|d| unsafe { GetDriveTypeW(wide(d).as_ptr()) } == DRIVE_FIXED && Path::new(d).is_dir())
+        .collect()
 }
 
 // ───────────────────────────── system ─────────────────────────────

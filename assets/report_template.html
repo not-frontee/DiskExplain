@@ -49,6 +49,10 @@ details.more summary{cursor:pointer;color:var(--accent);font-size:13.5px;margin:
 input[type=search],select{background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:7px 10px;font:inherit;font-size:13.5px}
 input[type=search]{flex:1;min-width:180px}
 label.chk{font-size:13px;color:var(--muted);display:flex;gap:6px;align-items:center;cursor:pointer}
+.drives{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.drives button{background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:8px 14px;font:inherit;cursor:pointer;text-align:left}
+.drives button[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.drives b{display:block;font-size:15px} .drives span{font-size:12.5px;color:var(--safe)}
 .count{font-size:13px;color:var(--muted);margin:10px 0 0}
 .countrow{display:flex;justify-content:space-between;align-items:flex-end;gap:8px;flex-wrap:wrap}
 .countrow .tools{margin:0}
@@ -111,7 +115,41 @@ footer details summary{cursor:pointer;color:var(--accent)}
 <div id="toast"></div>
 <script type="application/json" id="data">__DATA__</script>
 <script>
-const D = JSON.parse(document.getElementById('data').textContent);
+const RAW = JSON.parse(document.getElementById('data').textContent);
+// several drives in one page ({"drives": [...]}): each drive and "All drives"
+const DRIVES = RAW.drives ? setupDrives(RAW) : null;
+let cur = DRIVES ? 'all' : '', D = DRIVES ? DRIVES.data.all : RAW;
+function setupDrives(raw){
+  const shared = ['langs','lang','fallback','base','anon','repo','version','created','is_admin','unknown_min'];
+  const data = {}, order = ['all'];
+  for (const d of raw.drives){
+    for (const k of shared) if (d[k] === undefined) d[k] = raw[k];
+    data[d.root] = d; order.push(d.root);
+  }
+  data.all = mergeDrives(raw.drives);
+  return {order, data};
+}
+// "All drives": sums, and the same kind of folder on several drives (Recycle Bin, Steam games…) is one card
+function mergeDrives(list){
+  const a = Object.assign({}, list[0]), by = new Map();
+  for (const d of list) for (const g of d.groups){
+    const x = by.get(g.key);
+    if (x){ x.members = x.members.concat(g.members); x.size += g.size; x.excl += g.excl; x.inaccessible = x.inaccessible || g.inaccessible; }
+    else { const c = Object.assign({}, g); delete c.prev; c.members = g.members.slice(); by.set(g.key, c); }
+  }
+  for (const x of by.values()) x.members.sort((p, q) => q.size - p.size);
+  a.groups = [...by.values()].sort((p, q) => q.size - p.size);
+  a.totals = {};
+  for (const k of ['safe','caution','danger','unknown']) a.totals[k] = list.reduce((s, d) => s + ((d.totals || {})[k] || 0), 0);
+  for (const k of ['other','unaccounted','cloud','scanned','n_files','n_dirs','n_inacc','duration']) a[k] = list.reduce((s, d) => s + (d[k] || 0), 0);
+  a.duration = Math.round(a.duration * 10) / 10;
+  a.disk = list.every(d => d.disk) ? {total:0, used:0, free:0} : null;
+  if (a.disk) for (const d of list) for (const k of ['total','used','free']) a.disk[k] += d.disk[k];
+  a.inaccessible = list.flatMap(d => d.inaccessible || []);
+  a.root = '*';
+  delete a.previous; delete a.gone; delete a.baselines;
+  return a;
+}
 const TOKEN = "__TOKEN__";
 const GB = 1024**3, MB = 1024**2, SMALL = 100*MB;
 const LEVELS = ['safe','caution','danger','unknown'];
@@ -265,9 +303,11 @@ function header(){
     codes.map(c => `<button data-lang="${c}" aria-pressed="${c===lang}" title="${esc(D.langs[c].name)}">${c.toUpperCase()}</button>`).join('')}</div>` : '';
   return `
   <div class="head"><div>
-    <h1>${esc(R('title',{root:D.root}))}</h1>
+    <h1>${esc(pageTitle())}</h1>
     <div class="meta">${esc(R('meta',{date, sec:String(D.duration).replace('.', L.decimal), dirs:num(D.n_dirs), files:num(D.n_files)}))}</div>
   </div><div class="tools"><div class="langsw"><button data-theme-toggle>${esc(R(theme === 'dark' ? 'theme_light' : 'theme_dark'))}</button></div>${switcher}</div></div>
+  ${DRIVES ? `<div class="drives">${DRIVES.order.map(k => { const x = DRIVES.data[k];
+    return `<button data-drive="${esc(k)}" aria-pressed="${k === cur}"><b>${esc(k === 'all' ? R('drive_all') : k)}</b><span>${esc(R('drive_free',{size:fmt(x.totals.safe)}))}</span></button>`; }).join('')}</div>` : ''}
   <div class="hero">
     <div class="lead">${R('hero_lead')}</div>
     <div class="big">${t.safe > 0 ? '~'+fmt(t.safe) : fmt(0)}</div>
@@ -404,7 +444,7 @@ function syncChips(){
 
 function mount(){
   document.documentElement.lang = lang;
-  document.title = 'DiskExplain — ' + R('title',{root:D.root});
+  document.title = 'DiskExplain — ' + pageTitle();
   const app = document.getElementById('app');
   app.innerHTML = header() + sinceBlock() + startBlock() + controls() + footer();
   const q = document.getElementById('q'), cat = document.getElementById('cat'),
@@ -419,7 +459,10 @@ function mount(){
   syncChips(); renderList();
 }
 
+function pageTitle(){ return cur === 'all' ? R('title_all') : R('title',{root:D.root}); }
+function switchDrive(k){ if (!DRIVES || !DRIVES.data[k]) return; cur = k; D = DRIVES.data[k]; P = D.previous || null; base = 0; mount(); }
 document.addEventListener('click', e => {
+  const dv = e.target.closest('[data-drive]'); if (dv){ switchDrive(dv.dataset.drive); return; }
   const lb = e.target.closest('[data-lang]');
   if (lb){ lang = lb.dataset.lang; L = D.langs[lang];
     try { localStorage.setItem(LS_KEY, lang); } catch(err) {}
