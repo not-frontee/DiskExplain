@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="ru">
+<html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DiskExplain — что лежит на диске C:\</title>
+<title>DiskExplain</title>
 <style>
 :root{
   --bg:#0f1115; --panel:#171a21; --panel2:#1d212a; --line:#2a2f3a; --text:#e6e8ee; --muted:#9aa3b2; --dim:#6b7383;
@@ -13,8 +13,13 @@
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
 .wrap{max-width:1100px;margin:0 auto;padding:28px 20px 60px}
+.head{display:flex;gap:16px;align-items:flex-start;justify-content:space-between}
 h1{font-size:26px;font-weight:650;margin:0 0 4px;letter-spacing:-.01em}
 .meta{color:var(--muted);font-size:13px}
+.langsw{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;flex:none;margin-top:4px}
+.langsw button{background:var(--panel);color:var(--muted);border:0;padding:5px 11px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.langsw button+button{border-left:1px solid var(--line)}
+.langsw button[aria-pressed=true]{background:#263041;color:var(--text)}
 .hero{margin-top:22px;background:linear-gradient(135deg,#14251d,#171a21 55%);border:1px solid #23402f;border-radius:16px;padding:22px 24px}
 .hero .lead{font-size:15px;color:var(--muted)}
 .hero .big{font-size:40px;font-weight:700;color:var(--safe);line-height:1.15;margin:2px 0 6px;font-variant-numeric:tabular-nums}
@@ -76,7 +81,7 @@ button.btn.small{padding:2px 8px;font-size:12px}
 .warn{color:var(--caution)}
 footer{margin-top:36px;color:var(--muted);font-size:13px;border-top:1px solid var(--line);padding-top:16px}
 footer ul{padding-left:18px}
-footer code,.mono{font-family:Consolas,monospace;font-size:12.5px}
+.mono{font-family:Consolas,monospace;font-size:12.5px}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);background:#263041;border:1px solid var(--accent);color:var(--text);padding:10px 16px;border-radius:10px;opacity:0;transition:.2s;pointer-events:none;max-width:90vw;font-size:14px}
 #toast.on{opacity:1;transform:translateX(-50%)}
 .empty{color:var(--muted);padding:30px;text-align:center}
@@ -86,172 +91,220 @@ footer code,.mono{font-family:Consolas,monospace;font-size:12.5px}
 <body>
 <div class="wrap" id="app"></div>
 <div id="toast"></div>
-<script type="application/json" id="data">{"root": "C:\\", "created": "02.12.2026 12:00", "duration": 31.4, "disk": {"total": 511101108224, "used": 473520144384, "free": 37580963840}, "scanned": 463856467968, "cloud": 0, "n_dirs": 184312, "n_files": 912448, "n_inacc": 41, "inaccessible": ["C:\\System Volume Information", "C:\\Program Files\\WindowsApps", "C:\\Windows\\CSC"], "is_admin": false, "totals": {"safe": 42734924589, "caution": 331893597796, "danger": 36507222015, "unknown": 28883655065}, "other": 23837068503, "unaccounted": 9663676416, "unknown_min": 1073741824, "groups": [{"key": "kb:steam_common", "kind": "kb", "level": "caution", "id": "steam_common", "title": "Игры Steam", "category": "Игры и видеокарта", "what": "Установленные игры Steam (на любом диске — в папке steamapps\\common).", "how": "Удалять через Steam: Библиотека → ПКМ по игре → Управление → Удалить.\nПеренести на другой диск: Steam → Настройки → Хранилище → выберите игру → «Переместить».", "members": [{"oid": 1, "path": "C:\\Program Files (x86)\\Steam\\steamapps\\common", "size": 161276021964, "total": 161276021964, "excl": 161276021964, "nfiles": 1000, "top": [["Cyberpunk 2077", 76450417868], ["Baldurs Gate 3", 70866960384], ["Counter-Strike 2", 36614596198], ["Hades II", 10307921510]], "inaccessible": false, "is_file": false}], "size": 161276021964, "excl": 161276021964, "inaccessible": false}, {"key": "kb:videos", "kind": "kb", "level": "caution", "id": "videos", "title": "Папка «Видео» (записи ShadowPlay, Game Bar, OBS)", "category": "Личные файлы", "what": "Ваши видео. Сюда по умолчанию пишут NVIDIA ShadowPlay / Instant Replay (подпапки с названиями игр), Xbox Game Bar (Captures) и OBS. Также Medal, Overwolf/Outplayed, AMD ReLive и Discord Clips.", "how": "Это ваши файлы: удалите ненужные записи или перенесите на другой диск.\nЧтобы новые записи шли на другой диск: NVIDIA app → Настройки → Запись; Game Bar — Параметры → Игры → Записи; OBS — Настройки → Вывод → Путь записи.", "members": [{"oid": 2, "path": "C:\\Users\\User\\Videos", "size": 69578470195, "total": 69578470195, "excl": 69578470195, "nfiles": 1000, "top": [["Counter-Strike 2", 44345537331], ["Captures", 13851269529], ["Discord Clips", 3435973836]], "inaccessible": false, "is_file": false}], "size": 69578470195, "excl": 69578470195, "inaccessible": false}, {"key": "kb:docker_disk", "kind": "kb", "level": "caution", "id": "docker_disk", "title": "Диск Docker Desktop", "category": "Разработка", "what": "Виртуальный диск Docker (docker_data.vhdx): образы, контейнеры, тома. Сам НЕ уменьшается после удаления образов.", "how": "Не удалять файл вручную. Удалить неиспользуемое: docker system prune -a (тома — с --volumes, осторожно, это данные!).\nЗатем Docker Desktop → Troubleshoot → «Clean / Purge data» или сжатие vhdx. Перенос: Settings → Resources → Disk image location.", "members": [{"oid": 18, "path": "C:\\Users\\User\\AppData\\Local\\Docker\\wsl", "size": 41339060224, "total": 41339060224, "excl": 41339060224, "nfiles": 1000, "top": [["disk", 41339060224]], "inaccessible": false, "is_file": false}], "size": 41339060224, "excl": 41339060224, "inaccessible": false}, {"key": "kb:windows_old", "kind": "kb", "level": "caution", "id": "windows_old", "title": "Предыдущая версия Windows (Windows.old)", "category": "Система", "what": "Старая Windows после крупного обновления или переустановки. Позволяет откатиться назад; Windows сама удаляет её примерно через 10 дней.", "how": "Параметры → Система → Память → Временные файлы → «Предыдущие установки Windows».\nПосле удаления откатиться будет нельзя. Сначала проверьте, не остались ли ваши файлы в Windows.old\\Users.", "members": [{"oid": 3, "path": "C:\\Windows.old", "size": 26414048870, "total": 26414048870, "excl": 26414048870, "nfiles": 1000, "top": [["Windows", 19219978649], ["Program Files", 4402341478], ["Users", 2469606195]], "inaccessible": false, "is_file": false}], "size": 26414048870, "excl": 26414048870, "inaccessible": false}, {"key": "unknown:C:\\Games\\SomeOnlineGame", "kind": "unknown", "level": "unknown", "title": "SomeOnlineGame", "category": "Неизвестно", "what": "", "how": "", "guess": "Скорее всего, «SomeOnlineGame Launcher» (Example Studio)", "evidence": ["Папка в корне диска — сюда часто ставят игры и программы или складывают свои файлы.", "Внутри программа: launcher.exe — SomeOnlineGame Launcher / Example Studio.", "По содержимому: игровые ресурсы — 91%; программные файлы — 6% (типы: .pak 21,3 ГБ, .dll 1,2 ГБ).", "По названию похоже на: игры."], "members": [{"oid": 22, "path": "C:\\Games\\SomeOnlineGame", "size": 25232932864, "total": 25232932864, "excl": 25232932864, "nfiles": 500, "top": [["client", 22978075033], ["launcher", 1717986918]], "inaccessible": false, "is_file": false}], "size": 25232932864, "excl": 25232932864, "inaccessible": false}, {"key": "kb:downloads", "kind": "kb", "level": "caution", "id": "downloads", "title": "Загрузки", "category": "Личные файлы", "what": "Всё, что вы скачивали из интернета: установщики, архивы, видео, ISO-образы.", "how": "Ваши файлы — решать вам. Обычно здесь много старых установщиков (.exe, .msi) и архивов, которые уже не нужны. Отсортируйте по размеру в Проводнике.", "members": [{"oid": 6, "path": "C:\\Users\\User\\Downloads", "size": 19649475379, "total": 19649475379, "excl": 19649475379, "nfiles": 1000, "top": [["win11.iso", 6549825126], ["Установщики", 4724464025]], "inaccessible": false, "is_file": false}], "size": 19649475379, "excl": 19649475379, "inaccessible": false}, {"key": "kb:winsxs", "kind": "kb", "level": "danger", "id": "winsxs", "title": "Хранилище компонентов Windows (WinSxS)", "category": "Система", "what": "Все системные компоненты Windows, их версии и обновления. Размер в отчёте ЗАВЫШЕН: большая часть файлов — жёсткие ссылки на те же данные в System32, анализаторы считают их дважды.", "how": "Удалять руками НЕЛЬЗЯ — Windows перестанет обновляться или загружаться.\nБезопасно сжать: Пуск → «cmd» → Запуск от имени администратора →\nDism.exe /Online /Cleanup-Image /StartComponentCleanup\nРеальный размер покажет: Dism.exe /Online /Cleanup-Image /AnalyzeComponentStore", "members": [{"oid": 4, "path": "C:\\Windows\\WinSxS", "size": 15247133900, "total": 15247133900, "excl": 15247133900, "nfiles": 1000, "top": [], "inaccessible": false, "is_file": false}], "size": 15247133900, "excl": 15247133900, "inaccessible": false}, {"key": "kb:hiberfil", "kind": "kb", "level": "caution", "id": "hiberfil", "title": "Файл гибернации (hiberfil.sys)", "category": "Система", "what": "Сюда сохраняется содержимое памяти при гибернации и «быстром запуске». Обычно 40–75% объёма ОЗУ.", "how": "Вручную не удаляется. Отключить (cmd от администратора): powercfg /h off — пропадут гибернация и быстрый запуск.\nКомпромисс: powercfg /h /type reduced — файл станет меньше, быстрый запуск останется.", "members": [{"oid": 5, "path": "C:\\hiberfil.sys", "size": 13636521164, "total": 13636521164, "excl": 13636521164, "nfiles": 1000, "top": [], "inaccessible": false, "is_file": true}], "size": 13636521164, "excl": 13636521164, "inaccessible": false}, {"key": "kb:system32", "kind": "kb", "level": "danger", "id": "system32", "title": "Системные файлы (System32)", "category": "Система", "what": "Ядро Windows: драйверы, системные библиотеки и службы.", "how": "Не трогать. Никогда.", "members": [{"oid": 21, "path": "C:\\Windows\\System32", "size": 12670153523, "total": 12670153523, "excl": 12670153523, "nfiles": 1000, "top": [["DriverStore", 6657199308]], "inaccessible": false, "is_file": false}], "size": 12670153523, "excl": 12670153523, "inaccessible": false}, {"key": "kb:pagefile", "kind": "kb", "level": "danger", "id": "pagefile", "title": "Файл подкачки (pagefile.sys)", "category": "Система", "what": "Продолжение оперативной памяти на диске. Без него игры и программы могут вылетать при нехватке ОЗУ.", "how": "Не удалять. Размер можно изменить: Win+R → sysdm.cpl → Дополнительно → Быстродействие → Параметры → Дополнительно → Виртуальная память. Обычно лучше «автоматически».", "members": [{"oid": 20, "path": "C:\\pagefile.sys", "size": 8589934592, "total": 8589934592, "excl": 8589934592, "nfiles": 1000, "top": [], "inaccessible": false, "is_file": true}], "size": 8589934592, "excl": 8589934592, "inaccessible": false}, {"key": "kb:user_temp", "kind": "kb", "level": "safe", "id": "user_temp", "title": "Ваши временные файлы (%TEMP%)", "category": "Система", "what": "Личная папка временных файлов. Сюда программы распаковывают установщики, кладут черновые данные, логи. После перезагрузки почти всё это не нужно.", "how": "Параметры → Система → Память → Временные файлы → «Временные файлы» → «Удалить файлы».\nИли: закройте программы, Win+R → %temp% → Ctrl+A → Delete (занятые файлы пропустите).", "members": [{"oid": 15, "path": "C:\\Users\\User\\AppData\\Local\\Temp", "size": 7838315315, "total": 7838315315, "excl": 7838315315, "nfiles": 1000, "top": [], "inaccessible": false, "is_file": false}], "size": 7838315315, "excl": 7838315315, "inaccessible": false}, {"key": "kb:telegram_cache", "kind": "kb", "level": "safe", "id": "telegram_cache", "title": "Кэш Telegram Desktop (и AyuGram, 64Gram, Kotatogram)", "category": "Мессенджеры", "what": "Фото, видео, голосовые и стикеры из чатов, которые вы уже просматривали. Всё это есть на серверах Telegram.", "how": "Telegram → Настройки → Продвинутые настройки → «Управление памятью устройства» → «Очистить всё». Там же можно ограничить размер кэша.\nНе удаляйте tdata целиком — вас разлогинит.", "members": [{"oid": 12, "path": "C:\\Users\\User\\AppData\\Roaming\\Telegram Desktop\\tdata\\user_data", "size": 6871947673, "total": 6871947673, "excl": 6871947673, "nfiles": 1000, "top": [], "inaccessible": false, "is_file": false}], "size": 6871947673, "excl": 6871947673, "inaccessible": false}, {"key": "kb:recycle_bin", "kind": "kb", "level": "safe", "id": "recycle_bin", "title": "Корзина", "category": "Система", "what": "Удалённые файлы, которые ещё можно восстановить. Без прав администратора видна только ваша корзина.", "how": "Откройте Корзину на рабочем столе, проверьте содержимое → «Очистить корзину».\nИли: Параметры → Система → Память → Временные файлы → «Корзина».", "members": [{"oid": 16, "path": "C:\\$Recycle.Bin", "size": 5583457484, "total": 5583457484, "excl": 5583457484, "nfiles": 1000, "top": [], "inaccessible": false, "is_file": false}], "size": 5583457484, "excl": 5583457484, "inaccessible": false}, {"key": "kb:node_modules", "kind": "kb", "level": "safe", "id": "node_modules", "title": "node_modules (зависимости JS-проектов)", "category": "Разработка", "what": "Скачанные зависимости Node.js-проекта. Полностью восстанавливаются командой npm install (yarn / pnpm install) по package.json.", "how": "Удаляйте в проектах, над которыми сейчас не работаете (папку node_modules целиком).\nУдобно: npx npkill — интерактивно покажет и удалит все node_modules.", "members": [{"oid": 9, "path": "C:\\Users\\User\\Projects\\old-shop\\node_modules", "size": 2791728742, "total": 2791728742, "excl": 2791728742, "nfiles": 1000, "top": [], "inaccessible": false, "is_file": false}, {"oid": 7, "path": "C:\\Users\\User\\Projects\\site\\node_modules", "size": 1503238553, "total": 1503238553, "excl": 1503238553, "nfiles": 1000, "top": [], "inaccessible": false, "is_file": false}, {"oid": 8, "path": "C:\\Users\\User\\Projects\\bot\\node_modules", "size": 966367641, "total": 966367641, "excl": 966367641, "nfiles": 1000, "top": [], "inaccessible": false, "is_file": false}], "size": 5261334936, "excl": 5261334936, "inaccessible": false}, {"key": "kb:chrome_cache", "kind": "kb", "level": "safe", "id": "chrome_cache", "title": "Кэш Google Chrome", "category": "Браузеры", "what": "Сохранённые копии сайтов, скриптов и картинок для быстрой загрузки. Пароли, закладки и история здесь НЕ хранятся.", "how": "Chrome → Ctrl+Shift+Del → «Все время» → отметьте только «Изображения и другие файлы, сохранённые в кеше» → «Удалить данные».", "members": [{"oid": 10, "path": "C:\\Users\\User\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Cache", "size": 3113851289, "total": 3113851289, "excl": 3113851289, "nfiles": 1000, "top": [], "inaccessible": false, "is_file": false}, {"oid": 11, "path": "C:\\Users\\User\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Service Worker\\CacheStorage", "size": 1932735283, "total": 1932735283, "excl": 1932735283, "nfiles": 1000, "top": [], "inaccessible": false, "is_file": false}], "size": 5046586572, "excl": 5046586572, "inaccessible": false}, {"key": "kb:softdist_download", "kind": "kb", "level": "safe", "id": "softdist_download", "title": "Скачанные обновления Windows", "category": "Система", "what": "Установочные файлы обновлений Windows. После установки обновлений не нужны.", "how": "Параметры → Система → Память → Временные файлы → «Очистка обновлений Windows».\nВручную (cmd от администратора): net stop wuauserv → удалить содержимое Download → net start wuauserv.", "members": [{"oid": 14, "path": "C:\\Windows\\SoftwareDistribution\\Download", "size": 4939212390, "total": 4939212390, "excl": 4939212390, "nfiles": 1000, "top": [], "inaccessible": false, "is_file": false}], "size": 4939212390, "excl": 4939212390, "inaccessible": false}, {"key": "kb:nvidia_shader", "kind": "kb", "level": "safe", "id": "nvidia_shader", "title": "Кэш шейдеров NVIDIA", "category": "Игры и видеокарта", "what": "Скомпилированные видеокартой шейдеры игр. Ускоряют загрузку, пересоздаются.", "how": "Удалите содержимое при закрытых играх. Ограничить: Панель управления NVIDIA → Управление параметрами 3D → «Размер кэша шейдеров».", "members": [{"oid": 13, "path": "C:\\Users\\User\\AppData\\Local\\NVIDIA\\DXCache", "size": 4187593113, "total": 4187593113, "excl": 4187593113, "nfiles": 1000, "top": [], "inaccessible": false, "is_file": false}], "size": 4187593113, "excl": 4187593113, "inaccessible": false}, {"key": "unknown:C:\\Users\\User\\AppData\\Roaming\\SomeEditor", "kind": "unknown", "level": "unknown", "title": "SomeEditor", "category": "Неизвестно", "what": "", "how": "", "guess": "Данные «SomeEditor»", "evidence": ["Настройки и данные программы «SomeEditor» (AppData\\Roaming).", "По содержимому: видео — 78%; базы данных и журналы — 12% (типы: .mp4 2,6 ГБ, .db 410 МБ)."], "members": [{"oid": 23, "path": "C:\\Users\\User\\AppData\\Roaming\\SomeEditor", "size": 3650722201, "total": 3650722201, "excl": 3650722201, "nfiles": 500, "top": [["cache", 2899102924]], "inaccessible": false, "is_file": false}], "size": 3650722201, "excl": 3650722201, "inaccessible": false}, {"key": "kb:pip_cache", "kind": "kb", "level": "safe", "id": "pip_cache", "title": "Кэш pip", "category": "Разработка", "what": "Скачанные пакеты Python (колёса).", "how": "pip cache purge", "members": [{"oid": 19, "path": "C:\\Users\\User\\AppData\\Local\\pip\\cache", "size": 1825361100, "total": 1825361100, "excl": 1825361100, "nfiles": 1000, "top": [], "inaccessible": false, "is_file": false}], "size": 1825361100, "excl": 1825361100, "inaccessible": false}, {"key": "kb:discord_cache", "kind": "kb", "level": "safe", "id": "discord_cache", "title": "Кэш Discord", "category": "Мессенджеры", "what": "Картинки, видео, аватары и стикеры, которые Discord уже показывал.", "how": "Полностью закройте Discord (значок в трее → Quit Discord), затем удалите папки Cache, Code Cache, GPUCache в %appdata%\\discord. Вход и настройки сохранятся.", "members": [{"oid": 17, "path": "C:\\Users\\User\\AppData\\Roaming\\discord\\Cache", "size": 1181116006, "total": 1181116006, "excl": 1181116006, "nfiles": 1000, "top": [], "inaccessible": false, "is_file": false}], "size": 1181116006, "excl": 1181116006, "inaccessible": false}]}</script>
+<script type="application/json" id="data">{"version": "1.1.0", "root": "C:\\", "created": "2026-12-02T12:00", "duration": 31.4, "disk": {"total": 511101108224, "used": 473520144384, "free": 37580963840}, "scanned": 463856467968, "cloud": 0, "n_dirs": 184312, "n_files": 912448, "n_inacc": 41, "inaccessible": ["C:\\System Volume Information", "C:\\Program Files\\WindowsApps", "C:\\Windows\\CSC"], "is_admin": false, "totals": {"safe": 73873437485, "caution": 258449657034, "danger": 62169651608, "unknown": 28883655065}, "other": 40480066776, "unaccounted": 9663676416, "unknown_min": 1073741824, "groups": [{"key": "kb:steam_common", "kind": "kb", "level": "caution", "id": "steam_common", "category": "games", "title": {"en": "Steam games", "ru": "Игры Steam"}, "what": {"en": "Installed Steam games (on any drive — in the steamapps\\common folder).", "ru": "Установленные игры Steam (на любом диске — в папке steamapps\\common)."}, "how": {"en": "Uninstall via Steam: Library → right-click a game → Manage → Uninstall.\nMove to another drive: Steam → Settings → Storage → select the game → Move.", "ru": "Удалять через Steam: Библиотека → ПКМ по игре → Управление → Удалить.\nПеренести на другой диск: Steam → Настройки → Хранилище → выберите игру → «Переместить»."}, "members": [{"oid": 1, "path": "C:\\Program Files (x86)\\Steam\\steamapps\\common", "size": 161276021964, "total": 161276021964, "excl": 161276021964, "nfiles": 1000, "top": [["Cyberpunk 2077", 76450417868], ["Baldurs Gate 3", 70866960384], ["Counter-Strike 2", 36614596198], ["Hades II", 10307921510]], "inaccessible": false, "is_file": false}], "size": 161276021964, "excl": 161276021964, "inaccessible": false}, {"key": "kb:recycle_bin", "kind": "kb", "level": "safe", "id": "recycle_bin", "category": "system", "title": {"en": "Recycle Bin", "ru": "Корзина"}, "what": {"en": "Deleted files that can still be restored. Without administrator rights only your own Recycle Bin is visible.", "ru": "Удалённые файлы, которые ещё можно восстановить. Без прав администратора видна только ваша корзина."}, "how": {"en": "Open the Recycle Bin on the desktop, check its contents → Empty Recycle Bin.\nOr: Settings → System → Storage → Temporary files → \"Recycle Bin\".", "ru": "Откройте Корзину на рабочем столе, проверьте содержимое → «Очистить корзину».\nИли: Параметры → Система → Память → Временные файлы → «Корзина»."}, "members": [{"oid": 16, "path": "C:\\$Recycle.Bin", "size": 36721970380, "total": 36721970380, "excl": 36721970380, "nfiles": 1000, "top": [], "inaccessible": false, "is_file": false}], "size": 36721970380, "excl": 36721970380, "inaccessible": false}, {"key": "kb:pagefile", "kind": "kb", "level": "danger", "id": "pagefile", "category": "system", "title": {"en": "Page file (pagefile.sys)", "ru": "Файл подкачки (pagefile.sys)"}, "what": {"en": "An extension of your RAM on disk. Without it, games and programs may crash when memory runs low.", "ru": "Продолжение оперативной памяти на диске. Без него игры и программы могут вылетать при нехватке ОЗУ."}, "how": {"en": "Do not delete. You can change its size: Win+R → sysdm.cpl → Advanced → Performance → Settings → Advanced → Virtual memory. \"Automatically manage\" is usually best.", "ru": "Не удалять. Размер можно изменить: Win+R → sysdm.cpl → Дополнительно → Быстродействие → Параметры → Дополнительно → Виртуальная память. Обычно лучше «автоматически»."}, "members": [{"oid": 20, "path": "C:\\pagefile.sys", "size": 34252364185, "total": 34252364185, "excl": 34252364185, "nfiles": 1000, "top": [], "inaccessible": false, "is_file": true}], "size": 34252364185, "excl": 34252364185, "inaccessible": false}, {"key": "kb:windows_old", "kind": "kb", "level": "caution", "id": "windows_old", "category": "system", "title": {"en": "Previous Windows version (Windows.old)", "ru": "Предыдущая версия Windows (Windows.old)"}, "what": {"en": "The old Windows after a major upgrade or reinstall. Lets you roll back; Windows deletes it by itself after about 10 days.", "ru": "Старая Windows после крупного обновления или переустановки. Позволяет откатиться назад; Windows сама удаляет её примерно через 10 дней."}, "how": {"en": "Settings → System → Storage → Temporary files → \"Previous Windows installation(s)\".\nAfter that you cannot roll back. First check that none of your files are left in Windows.old\\Users.", "ru": "Параметры → Система → Память → Временные файлы → «Предыдущие установки Windows».\nПосле удаления откатиться будет нельзя. Сначала проверьте, не остались ли ваши файлы в Windows.old\\Users."}, "members": [{"oid": 3, "path": "C:\\Windows.old", "size": 26414048870, "total": 26414048870, "excl": 26414048870, "nfiles": 1000, "top": [["Windows", 19219978649], ["Program Files", 4402341478], ["Users", 2469606195]], "inaccessible": false, "is_file": false}], "size": 26414048870, "excl": 26414048870, "inaccessible": false}, {"key": "unknown:C:\\Games\\SomeOnlineGame", "kind": "unknown", "level": "unknown", "category": "unknown", "title": "SomeOnlineGame", "what": "", "how": "", "members": [{"oid": 22, "path": "C:\\Games\\SomeOnlineGame", "size": 25232932864, "total": 25232932864, "excl": 25232932864, "nfiles": 1000, "top": [["client", 22978075033], ["launcher", 1717986918]], "inaccessible": false, "is_file": false}], "size": 25232932864, "excl": 25232932864, "inaccessible": false, "guess": {"en": "Most likely “SomeOnlineGame Launcher” (Example Studio)", "ru": "Скорее всего, «SomeOnlineGame Launcher» (Example Studio)"}, "evidence": {"en": ["A folder in the drive root — people often install games and programs here or keep their own files.", "Contains a program: launcher.exe — SomeOnlineGame Launcher / Example Studio.", "Contents: game assets 91%; program files 6% (types: .pak 21.3 GB, .dll 1.2 GB).", "The name suggests: games."], "ru": ["Папка в корне диска — сюда часто ставят игры и программы или складывают свои файлы.", "Внутри программа: launcher.exe — SomeOnlineGame Launcher / Example Studio.", "По содержимому: игровые ресурсы — 91%; программные файлы — 6% (типы: .pak 21,3 ГБ, .dll 1,2 ГБ).", "По названию похоже на: игры."]}}, {"key": "kb:videos", "kind": "kb", "level": "caution", "id": "videos", "category": "personal", "title": {"en": "Videos folder (ShadowPlay, Game Bar, OBS recordings)", "ru": "Папка «Видео» (записи ShadowPlay, Game Bar, OBS)"}, "what": {"en": "Your videos. NVIDIA ShadowPlay / Instant Replay (subfolders named after games), Xbox Game Bar (Captures) and OBS record here by default. Also Medal, Overwolf/Outplayed, AMD ReLive and Discord Clips.", "ru": "Ваши видео. Сюда по умолчанию пишут NVIDIA ShadowPlay / Instant Replay (подпапки с названиями игр), Xbox Game Bar (Captures) и OBS. Также Medal, Overwolf/Outplayed, AMD ReLive и Discord Clips."}, "how": {"en": "These are your files: delete recordings you do not need or move them to another drive.\nTo record to another drive: NVIDIA app → Settings → Recording; Game Bar — Settings → Gaming → Captures; OBS — Settings → Output → Recording Path.", "ru": "Это ваши файлы: удалите ненужные записи или перенесите на другой диск.\nЧтобы новые записи шли на другой диск: NVIDIA app → Настройки → Запись; Game Bar — Параметры → Игры → Записи; OBS — Настройки → Вывод → Путь записи."}, "members": [{"oid": 2, "path": "C:\\Users\\User\\Videos", "size": 24051816857, "total": 24051816857, "excl": 24051816857, "nfiles": 1000, "top": [["Counter-Strike 2", 15139759718], ["Captures", 6657199308], ["Discord Clips", 2254857830]], "inaccessible": false, "is_file": false}], "size": 24051816857, "excl": 24051816857, "inaccessible": false}, {"key": "kb:downloads", "kind": "kb", "level": "caution", "id": "downloads", "category": "personal", "title": {"en": "Downloads", "ru": "Загрузки"}, "what": {"en": "Everything you downloaded from the internet: installers, archives, videos, ISO images.", "ru": "Всё, что вы скачивали из интернета: установщики, архивы, видео, ISO-образы."}, "how": {"en": "Your files — your call. Usually there are many old installers (.exe, .msi) and archives you no longer need. Sort by size in File Explorer.", "ru": "Ваши файлы — решать вам. Обычно здесь много старых установщиков (.exe, .msi) и архивов, которые уже не нужны. Отсортируйте по размеру в Проводнике."}, "members": [{"oid": 6, "path": "C:\\Users\\User\\Downloads", "size": 19649475379, "total": 19649475379, "excl": 19649475379, "nfiles": 1000, "top": [["win11.iso", 6549825126], ["Installers", 4724464025]], "inaccessible": false, "is_file": false}], "size": 19649475379, "excl": 19649475379, "inaccessible": false}, {"key": "kb:winsxs", "kind": "kb", "level": "danger", "id": "winsxs", "category": "system", "title": {"en": "Windows component store (WinSxS)", "ru": "Хранилище компонентов Windows (WinSxS)"}, "what": {"en": "All Windows system components, their versions and updates. Its size in the report is OVERSTATED: most files are hard links to the same data in System32, so analyzers count them twice.", "ru": "Все системные компоненты Windows, их версии и обновления. Размер в отчёте ЗАВЫШЕН: большая часть файлов — жёсткие ссылки на те же данные в System32, анализаторы считают их дважды."}, "how": {"en": "Never delete it manually — Windows will stop updating or booting.\nSafe cleanup: Start → \"cmd\" → Run as administrator →\nDism.exe /Online /Cleanup-Image /StartComponentCleanup\nReal size: Dism.exe /Online /Cleanup-Image /AnalyzeComponentStore", "ru": "Удалять руками НЕЛЬЗЯ — Windows перестанет обновляться или загружаться.\nБезопасно сжать: Пуск → «cmd» → Запуск от имени администратора →\nDism.exe /Online /Cleanup-Image /StartComponentCleanup\nРеальный размер покажет: Dism.exe /Online /Cleanup-Image /AnalyzeComponentStore"}, "members": [{"oid": 4, "path": "C:\\Windows\\WinSxS", "size": 15247133900, "total": 15247133900, "excl": 15247133900, "nfiles": 1000, "top": [], "inaccessible": false, "is_file": false}], "size": 15247133900, "excl": 15247133900, "inaccessible": false}, {"key": "kb:hiberfil", "kind": "kb", "level": "caution", "id": "hiberfil", "category": "system", "title": {"en": "Hibernation file (hiberfil.sys)", "ru": "Файл гибернации (hiberfil.sys)"}, "what": {"en": "Memory contents are saved here for hibernation and Fast Startup. Usually 40–75% of your RAM size.", "ru": "Сюда сохраняется содержимое памяти при гибернации и «быстром запуске». Обычно 40–75% объёма ОЗУ."}, "how": {"en": "Cannot be deleted manually. To turn it off (cmd as administrator): powercfg /h off — hibernation and Fast Startup will be gone.\nCompromise: powercfg /h /type reduced — the file gets smaller, Fast Startup stays.", "ru": "Вручную не удаляется. Отключить (cmd от администратора): powercfg /h off — пропадут гибернация и быстрый запуск.\nКомпромисс: powercfg /h /type reduced — файл станет меньше, быстрый запуск останется."}, "members": [{"oid": 5, "path": "C:\\hiberfil.sys", "size": 13636521164, "total": 13636521164, "excl": 13636521164, "nfiles": 1000, "top": [], "inaccessible": false, "is_file": true}], "size": 13636521164, "excl": 13636521164, "inaccessible": false}, {"key": "kb:docker_disk", "kind": "kb", "level": "caution", "id": "docker_disk", "category": "dev", "title": {"en": "Docker Desktop disk", "ru": "Диск Docker Desktop"}, "what": {"en": "Docker's virtual disk (docker_data.vhdx): images, containers, volumes. It does NOT shrink after you delete images.", "ru": "Виртуальный диск Docker (docker_data.vhdx): образы, контейнеры, тома. Сам НЕ уменьшается после удаления образов."}, "how": {"en": "Do not delete the file manually. Remove unused data: docker system prune -a (add --volumes for volumes — careful, that is data!).\nThen Docker Desktop → Troubleshoot → \"Clean / Purge data\" or compact the vhdx. To move it: Settings → Resources → Disk image location.", "ru": "Не удалять файл вручную. Удалить неиспользуемое: docker system prune -a (тома — с --volumes, осторожно, это данные!).\nЗатем Docker Desktop → Troubleshoot → «Clean / Purge data» или сжатие vhdx. Перенос: Settings → Resources → Disk image location."}, "members": [{"oid": 18, "path": "C:\\Users\\User\\AppData\\Local\\Docker\\wsl", "size": 13421772800, "total": 13421772800, "excl": 13421772800, "nfiles": 1000, "top": [["disk", 13421772800]], "inaccessible": false, "is_file": false}], "size": 13421772800, "excl": 13421772800, "inaccessible": false}, {"key": "kb:system32", "kind": "kb", "level": "danger", "id": "system32", "category": "system", "title": {"en": "System files (System32)", "ru": "Системные файлы (System32)"}, "what": {"en": "The core of Windows: drivers, system libraries and services.", "ru": "Ядро Windows: драйверы, системные библиотеки и службы."}, "how": {"en": "Never touch it.", "ru": "Не трогать. Никогда."}, "members": [{"oid": 21, "path": "C:\\Windows\\System32", "size": 12670153523, "total": 12670153523, "excl": 12670153523, "nfiles": 1000, "top": [["DriverStore", 6657199308]], "inaccessible": false, "is_file": false}], "size": 12670153523, "excl": 12670153523, "inaccessible": false}, {"key": "kb:user_temp", "kind": "kb", "level": "safe", "id": "user_temp", "category": "system", "title": {"en": "Your temporary files (%TEMP%)", "ru": "Ваши временные файлы (%TEMP%)"}, "what": {"en": "Your personal temp folder. Programs unpack installers, drafts and logs here. Almost nothing in it is needed after a restart.", "ru": "Личная папка временных файлов. Сюда программы распаковывают установщики, кладут черновые данные, логи. После перезагрузки почти всё это не нужно."}, "how": {"en": "Settings → System → Storage → Temporary files → \"Temporary files\" → Remove files.\nOr close your programs, press Win+R → %temp% → Ctrl+A → Delete (skip files that are in use).", "ru": "Параметры → Система → Память → Временные файлы → «Временные файлы» → «Удалить файлы».\nИли: закройте программы, Win+R → %temp% → Ctrl+A → Delete (занятые файлы пропустите)."}, "members": [{"oid": 15, "path": "C:\\Users\\User\\AppData\\Local\\Temp", "size": 7838315315, "total": 7838315315, "excl": 7838315315, "nfiles": 1000, "top": [], "inaccessible": false, "is_file": false}], "size": 7838315315, "excl": 7838315315, "inaccessible": false}, {"key": "kb:telegram_cache", "kind": "kb", "level": "safe", "id": "telegram_cache", "category": "messengers", "title": {"en": "Telegram Desktop cache (and AyuGram, 64Gram, Kotatogram)", "ru": "Кэш Telegram Desktop (и AyuGram, 64Gram, Kotatogram)"}, "what": {"en": "Photos, videos, voice messages and stickers from chats you have already viewed. All of it is stored on Telegram's servers.", "ru": "Фото, видео, голосовые и стикеры из чатов, которые вы уже просматривали. Всё это есть на серверах Telegram."}, "how": {"en": "Telegram → Settings → Advanced → \"Manage local storage\" → Clear all. You can also limit the cache size there.\nDo not delete the whole tdata folder — you will be logged out.", "ru": "Telegram → Настройки → Продвинутые настройки → «Управление памятью устройства» → «Очистить всё». Там же можно ограничить размер кэша.\nНе удаляйте tdata целиком — вас разлогинит."}, "members": [{"oid": 12, "path": "C:\\Users\\User\\AppData\\Roaming\\Telegram Desktop\\tdata\\user_data", "size": 6871947673, "total": 6871947673, "excl": 6871947673, "nfiles": 1000, "top": [], "inaccessible": false, "is_file": false}], "size": 6871947673, "excl": 6871947673, "inaccessible": false}, {"key": "kb:node_modules", "kind": "kb", "level": "safe", "id": "node_modules", "category": "dev", "title": {"en": "node_modules (JS project dependencies)", "ru": "node_modules (зависимости JS-проектов)"}, "what": {"en": "Downloaded dependencies of a Node.js project. Fully restored with npm install (yarn / pnpm install) from package.json.", "ru": "Скачанные зависимости Node.js-проекта. Полностью восстанавливаются командой npm install (yarn / pnpm install) по package.json."}, "how": {"en": "Delete them in projects you are not working on right now (the whole node_modules folder).\nHandy: npx npkill — finds and deletes all node_modules interactively.", "ru": "Удаляйте в проектах, над которыми сейчас не работаете (папку node_modules целиком).\nУдобно: npx npkill — интерактивно покажет и удалит все node_modules."}, "members": [{"oid": 9, "path": "C:\\Users\\User\\Projects\\old-shop\\node_modules", "size": 2791728742, "total": 2791728742, "excl": 2791728742, "nfiles": 1000, "top": [], "inaccessible": false, "is_file": false}, {"oid": 7, "path": "C:\\Users\\User\\Projects\\site\\node_modules", "size": 1503238553, "total": 1503238553, "excl": 1503238553, "nfiles": 1000, "top": [], "inaccessible": false, "is_file": false}, {"oid": 8, "path": "C:\\Users\\User\\Projects\\bot\\node_modules", "size": 966367641, "total": 966367641, "excl": 966367641, "nfiles": 1000, "top": [], "inaccessible": false, "is_file": false}], "size": 5261334936, "excl": 5261334936, "inaccessible": false}, {"key": "kb:chrome_cache", "kind": "kb", "level": "safe", "id": "chrome_cache", "category": "browsers", "title": {"en": "Google Chrome cache", "ru": "Кэш Google Chrome"}, "what": {"en": "Saved copies of websites, scripts and images for faster loading. Passwords, bookmarks and history are NOT stored here.", "ru": "Сохранённые копии сайтов, скриптов и картинок для быстрой загрузки. Пароли, закладки и история здесь НЕ хранятся."}, "how": {"en": "Chrome → Ctrl+Shift+Del → \"All time\" → tick only \"Cached images and files\" → Delete data.", "ru": "Chrome → Ctrl+Shift+Del → «Все время» → отметьте только «Изображения и другие файлы, сохранённые в кеше» → «Удалить данные»."}, "members": [{"oid": 10, "path": "C:\\Users\\User\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Cache", "size": 3113851289, "total": 3113851289, "excl": 3113851289, "nfiles": 1000, "top": [], "inaccessible": false, "is_file": false}, {"oid": 11, "path": "C:\\Users\\User\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Service Worker\\CacheStorage", "size": 1932735283, "total": 1932735283, "excl": 1932735283, "nfiles": 1000, "top": [], "inaccessible": false, "is_file": false}], "size": 5046586572, "excl": 5046586572, "inaccessible": false}, {"key": "kb:softdist_download", "kind": "kb", "level": "safe", "id": "softdist_download", "category": "system", "title": {"en": "Downloaded Windows updates", "ru": "Скачанные обновления Windows"}, "what": {"en": "Installation files of Windows updates. Not needed once the updates are installed.", "ru": "Установочные файлы обновлений Windows. После установки обновлений не нужны."}, "how": {"en": "Settings → System → Storage → Temporary files → \"Windows Update Cleanup\".\nManually (cmd as administrator): net stop wuauserv → delete the contents of Download → net start wuauserv.", "ru": "Параметры → Система → Память → Временные файлы → «Очистка обновлений Windows».\nВручную (cmd от администратора): net stop wuauserv → удалить содержимое Download → net start wuauserv."}, "members": [{"oid": 14, "path": "C:\\Windows\\SoftwareDistribution\\Download", "size": 4939212390, "total": 4939212390, "excl": 4939212390, "nfiles": 1000, "top": [], "inaccessible": false, "is_file": false}], "size": 4939212390, "excl": 4939212390, "inaccessible": false}, {"key": "kb:nvidia_shader", "kind": "kb", "level": "safe", "id": "nvidia_shader", "category": "games", "title": {"en": "NVIDIA shader cache", "ru": "Кэш шейдеров NVIDIA"}, "what": {"en": "Game shaders compiled by your graphics card. They speed up loading and are recreated.", "ru": "Скомпилированные видеокартой шейдеры игр. Ускоряют загрузку, пересоздаются."}, "how": {"en": "Delete the contents while games are closed. To limit it: NVIDIA Control Panel → Manage 3D settings → \"Shader Cache Size\".", "ru": "Удалите содержимое при закрытых играх. Ограничить: Панель управления NVIDIA → Управление параметрами 3D → «Размер кэша шейдеров»."}, "members": [{"oid": 13, "path": "C:\\Users\\User\\AppData\\Local\\NVIDIA\\DXCache", "size": 4187593113, "total": 4187593113, "excl": 4187593113, "nfiles": 1000, "top": [], "inaccessible": false, "is_file": false}], "size": 4187593113, "excl": 4187593113, "inaccessible": false}, {"key": "unknown:C:\\Users\\User\\AppData\\Roaming\\SomeEditor", "kind": "unknown", "level": "unknown", "category": "unknown", "title": "SomeEditor", "what": "", "how": "", "members": [{"oid": 23, "path": "C:\\Users\\User\\AppData\\Roaming\\SomeEditor", "size": 3650722201, "total": 3650722201, "excl": 3650722201, "nfiles": 1000, "top": [["cache", 2899102924]], "inaccessible": false, "is_file": false}], "size": 3650722201, "excl": 3650722201, "inaccessible": false, "guess": {"en": "Folder “SomeEditor”: mostly video", "ru": "Папка «SomeEditor»: в основном видео"}, "evidence": {"en": ["Settings and data of “SomeEditor” (AppData\\Roaming).", "Contents: video 78%; databases and logs 12% (types: .mp4 2.6 GB, .db 410 MB)."], "ru": ["Настройки и данные программы «SomeEditor» (AppData\\Roaming).", "По содержимому: видео — 78%; базы данных и журналы — 12% (типы: .mp4 2,6 ГБ, .db 410 МБ)."]}}, {"key": "kb:pip_cache", "kind": "kb", "level": "safe", "id": "pip_cache", "category": "dev", "title": {"en": "pip cache", "ru": "Кэш pip"}, "what": {"en": "Downloaded Python packages (wheels).", "ru": "Скачанные пакеты Python (колёса)."}, "how": {"en": "pip cache purge", "ru": "pip cache purge"}, "members": [{"oid": 19, "path": "C:\\Users\\User\\AppData\\Local\\pip\\cache", "size": 1825361100, "total": 1825361100, "excl": 1825361100, "nfiles": 1000, "top": [], "inaccessible": false, "is_file": false}], "size": 1825361100, "excl": 1825361100, "inaccessible": false}, {"key": "kb:discord_cache", "kind": "kb", "level": "safe", "id": "discord_cache", "category": "messengers", "title": {"en": "Discord cache", "ru": "Кэш Discord"}, "what": {"en": "Images, videos, avatars and stickers Discord has already shown you.", "ru": "Картинки, видео, аватары и стикеры, которые Discord уже показывал."}, "how": {"en": "Fully close Discord (tray icon → Quit Discord), then delete the Cache, Code Cache and GPUCache folders in %appdata%\\discord. Your login and settings stay.", "ru": "Полностью закройте Discord (значок в трее → Quit Discord), затем удалите папки Cache, Code Cache, GPUCache в %appdata%\\discord. Вход и настройки сохранятся."}, "members": [{"oid": 17, "path": "C:\\Users\\User\\AppData\\Roaming\\discord\\Cache", "size": 1181116006, "total": 1181116006, "excl": 1181116006, "nfiles": 1000, "top": [], "inaccessible": false, "is_file": false}], "size": 1181116006, "excl": 1181116006, "inaccessible": false}], "lang": "en", "fallback": "en", "base": "ru", "langs": {"en": {"code": "en", "name": "English", "locale": "en-US", "decimal": ".", "units": ["B", "KB", "MB", "GB"], "levels": {"safe": "Safe to delete", "caution": "Has consequences", "danger": "Do not delete", "unknown": "Unknown"}, "categories": {"system": "System", "programs": "Programs", "browsers": "Browsers", "messengers": "Messengers", "games": "Games & graphics", "video": "Video & recording", "personal": "Personal files", "cloud": "Cloud", "dev": "Development", "unknown": "Unknown"}, "report": {"title": "What is on drive {root}", "language": "Language", "meta": "Report from {date} · scanned in {sec} s · folders: {dirs}, files: {files} · this app never deletes anything", "hero_lead": "You can safely free up", "hero_sub": "Another <b>~{size}<\/b> can be freed with consequences (read the notes in 🟡).", "hero_unknown": "Not recognized: <b>{size}<\/b> in large folders.", "disk_note": "Used {used} of {total}, free <b>{free}<\/b>. Scanned {scanned}", "disk_unaccounted": "; another ~{size} is used by things that could not be read (restore points, protected folders)", "disk_cloud": "; {size} in OneDrive and other clouds is stored only in the cloud and takes no space", "seg_danger": "System", "seg_other": "Other and unaccounted", "seg_free": "Free — {free} of {total}", "start_title": "Where to start", "start_tip": "Tip: much of this list is cleaned in one go — Settings → System → Storage → Temporary files.", "all": "All", "all_categories": "All categories", "sort_size": "By size", "sort_excl": "By own size", "sort_name": "By name", "search": "Search: Chrome, Steam, node_modules, path…", "small": "small (<100 MB)", "shown": "Showing {n} of {total}", "small_hidden": " (small ones hidden)", "nothing": "Nothing found", "other_suffix": " — other", "note_container_one": "This is the remainder: the folder holds {total} in total, large items inside are listed separately.", "note_container_many": "This is the remainder: these folders hold {total} in total, large items inside are listed separately.", "note_unknown": "The folder holds {total} in total, {size} of it is not recognized (the rest is listed separately).", "note_nested": "{size} of it is listed separately (for example, a cache inside).", "inaccessible": "No read access — size unknown. Run the app as administrator to see more.", "guess": "Guess: {text}", "unknown_todo_title": "What to do", "unknown_todo": "This folder is not in the knowledge base — do not delete it blindly. If it is a program or a game, uninstall it via Settings → Apps → Installed apps or its launcher. If these are your own files, it is your call. You can add the folder to knowledge_base.json.", "how_title": "The right way to clean", "top_kb": "Largest inside", "top_unknown": "Largest unrecognized inside", "folders": ["folder", "folders"], "no_access": "no access", "open_small": "Open", "and_more": "…and {n} more", "plus_more": "+ {n} more", "open_explorer": "📂 Open in Explorer", "copy_path": "Copy path", "toast_opening": "Opening in Explorer…", "toast_copied_hint": "Path copied. Press Win+R, paste (Ctrl+V) and press Enter to open it in Explorer.", "toast_copied": "Path copied", "legend_title": "How to read this report", "legend_safe": "🟢 — safe to delete (caches, temporary files). Still, prefer the cleanup method from the tip over manual deletion.", "legend_caution": "🟡 — possible, but with consequences: you lose rollback, need to re-download, or these are your own files.", "legend_danger": "🔴 — do not delete manually: it breaks Windows or programs.", "legend_unknown": "❔ — folders over {size} that are not in the knowledge base, with a guess of what they are.", "legend_sizes": "Folder sizes are logical sizes (as in Properties). WinSxS looks larger than it is because of hard links. Cloud-only OneDrive files are not counted.", "legend_estimate": "The \"safe to free up\" total never counts nested folders twice, but it is an estimate: some files may be locked by running programs.", "inacc_count": "Folders that could not be read: <b>{n}<\/b>", "inacc_admin": " — run as administrator to see more", "inacc_examples": ". For example:", "footer_kb": "DiskExplain · knowledge base: knowledge_base.json next to the app — you can extend it."}}, "ru": {"code": "ru", "name": "Русский", "locale": "ru-RU", "decimal": ",", "units": ["Б", "КБ", "МБ", "ГБ"], "levels": {"safe": "Можно удалять", "caution": "С последствиями", "danger": "Нельзя удалять", "unknown": "Неизвестно"}, "categories": {"system": "Система", "programs": "Программы", "browsers": "Браузеры", "messengers": "Мессенджеры", "games": "Игры и видеокарта", "video": "Видео и запись", "personal": "Личные файлы", "cloud": "Облака", "dev": "Разработка", "unknown": "Неизвестно"}, "report": {"title": "Что лежит на диске {root}", "language": "Язык", "meta": "Отчёт от {date} · сканирование {sec} с · папок: {dirs}, файлов: {files} · программа ничего не удаляет", "hero_lead": "Можно безопасно освободить", "hero_sub": "Ещё <b>~{size}<\/b> — можно, но с последствиями (читайте пояснения в 🟡).", "hero_unknown": "Не распознано: <b>{size}<\/b> в крупных папках.", "disk_note": "Занято {used} из {total}, свободно <b>{free}<\/b>. Просканировано {scanned}", "disk_unaccounted": "; ещё ~{size} занято тем, что прочитать не удалось (точки восстановления, защищённые папки)", "disk_cloud": "; {size} в OneDrive и других облаках хранятся только в облаке и места не занимают", "seg_danger": "Системное", "seg_other": "Прочее и неучтённое", "seg_free": "Свободно — {free} из {total}", "start_title": "С чего начать", "start_tip": "Совет: многое из списка чистится одним действием — Параметры → Система → Память → Временные файлы.", "all": "Все", "all_categories": "Все категории", "sort_size": "По размеру", "sort_excl": "По «чистому» размеру", "sort_name": "По названию", "search": "Поиск: Chrome, Steam, node_modules, путь…", "small": "мелкие (<100 МБ)", "shown": "Показано {n} из {total}", "small_hidden": " (мелкие скрыты)", "nothing": "Ничего не найдено", "other_suffix": " — прочее", "note_container_one": "Это остаток: всего в папке {total}, крупное внутри разобрано отдельными строками.", "note_container_many": "Это остаток: всего в этих папках {total}, крупное внутри разобрано отдельными строками.", "note_unknown": "Всего в папке {total}, из них не распознано {size} (остальное описано отдельными строками).", "note_nested": "Из них {size} описаны отдельными строками (например, кэш внутри).", "inaccessible": "Нет доступа на чтение — размер не определён. Запустите программу от имени администратора, чтобы увидеть больше.", "guess": "Догадка: {text}", "unknown_todo_title": "Что делать", "unknown_todo": "Этой папки нет в базе знаний — не удаляйте вслепую. Если это программа или игра — удаляйте через Параметры → Приложения → Установленные приложения или через её лаунчер. Если это ваши файлы — решайте сами. Можно дописать папку в knowledge_base.json.", "how_title": "Как правильно чистить", "top_kb": "Крупнейшее внутри", "top_unknown": "Крупнейшее нераспознанное внутри", "folders": ["папка", "папки", "папок"], "no_access": "нет доступа", "open_small": "Открыть", "and_more": "…и ещё {n}", "plus_more": "+ ещё {n}", "open_explorer": "📂 Открыть в Проводнике", "copy_path": "Копировать путь", "toast_opening": "Открываю в Проводнике…", "toast_copied_hint": "Путь скопирован. Нажмите Win+R, вставьте (Ctrl+V) и Enter — откроется Проводник.", "toast_copied": "Путь скопирован", "legend_title": "Как читать отчёт", "legend_safe": "🟢 — можно удалять без вреда (кэши, временные файлы). Всё равно лучше чистить способом из подсказки, а не вручную.", "legend_caution": "🟡 — можно, но с последствиями: потеряете откат, придётся перекачивать, это ваши файлы и т.п.", "legend_danger": "🔴 — нельзя удалять вручную: сломается Windows или программы.", "legend_unknown": "❔ — папки больше {size}, которых нет в базе знаний; рядом — догадка, что это.", "legend_sizes": "Размер папок — логический (как в «Свойствах»). Для WinSxS он завышен из-за жёстких ссылок. Файлы OneDrive «только в облаке» не считаются.", "legend_estimate": "Сумма «можно освободить» не учитывает вложенность дважды, но это оценка: часть файлов может быть занята запущенными программами.", "inacc_count": "Не удалось прочитать папок: <b>{n}<\/b>", "inacc_admin": " — запустите от имени администратора, чтобы увидеть больше", "inacc_examples": ". Например:", "footer_kb": "DiskExplain · база знаний: knowledge_base.json рядом с программой — её можно дополнять."}}}}</script>
 <script>
 const D = JSON.parse(document.getElementById('data').textContent);
 const TOKEN = "";
-const GB = 1024**3, MB = 1024**2;
-const LV = {
-  safe:{label:'🟢 Можно удалять', short:'Можно удалять'},
-  caution:{label:'🟡 С последствиями', short:'С последствиями'},
-  danger:{label:'🔴 Нельзя удалять', short:'Нельзя удалять'},
-  unknown:{label:'❔ Неизвестно', short:'Неизвестно'}
-};
+const GB = 1024**3, MB = 1024**2, SMALL = 100*MB;
+const LEVELS = ['safe','caution','danger','unknown'];
+const ICON = {safe:'🟢', caution:'🟡', danger:'🔴', unknown:'❔'};
+const LS_KEY = 'diskexplain.lang';
+
+// language: ?lang= in the address → the last choice made in a report → the language chosen by the app
+function pickLang(){
+  const q = new URLSearchParams(location.search).get('lang');
+  if (q && D.langs[q]) return q;
+  try { const s = localStorage.getItem(LS_KEY); if (s && D.langs[s]) return s; } catch(e) {}
+  return D.langs[D.lang] ? D.lang : Object.keys(D.langs)[0];
+}
+let lang = pickLang(), L = D.langs[lang];
+
+function R(key, vars){
+  let s = L.report[key] ?? (D.langs[D.fallback]||{report:{}}).report[key] ?? key;
+  if (vars) s = String(s).replace(/\{(\w+)\}/g, (m,k) => vars[k] ?? m);
+  return s;
+}
+function tx(v){   // text in the current language from {"ru": "...", "en": "..."} or a plain string
+  if (v == null) return '';
+  if (typeof v === 'string' || Array.isArray(v)) return v;
+  return v[lang] ?? v[D.fallback] ?? v[D.base] ?? Object.values(v)[0] ?? '';
+}
 function fmt(b){
-  if(b>=GB){const v=b/GB;return (v>=100?v.toFixed(0):v.toFixed(1)).replace('.',',')+' ГБ'}
-  if(b>=MB) return Math.round(b/MB)+' МБ';
-  if(b>=1024) return Math.round(b/1024)+' КБ';
-  return b+' Б';
+  const u = L.units;
+  if (b >= GB){ const v = b/GB; return (v>=100 ? v.toFixed(0) : v.toFixed(1)).replace('.', L.decimal)+' '+u[3]; }
+  if (b >= MB) return Math.round(b/MB)+' '+u[2];
+  if (b >= 1024) return Math.round(b/1024)+' '+u[1];
+  return b+' '+u[0];
 }
-function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function num(n){return n.toLocaleString('ru-RU')}
-function toast(t){const el=document.getElementById('toast');el.textContent=t;el.classList.add('on');clearTimeout(toast._t);toast._t=setTimeout(()=>el.classList.remove('on'),3500)}
+function num(n){ return n.toLocaleString(L.locale); }
+function plural(n, forms){
+  if (forms.length === 3){ const a = n%10, b = n%100;
+    return forms[a===1 && b!==11 ? 0 : (a>=2 && a<=4 && (b<10 || b>=20)) ? 1 : 2]; }
+  return forms[n === 1 ? 0 : 1];
+}
+function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function catName(c){ return L.categories[c] || c; }
+function levelLabel(k){ return ICON[k]+' '+L.levels[k]; }
+function titleOf(g){ return tx(g.title) + (g.kind === 'container' ? R('other_suffix') : ''); }
+function toast(t){ const el = document.getElementById('toast'); el.textContent = t; el.classList.add('on');
+  clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.remove('on'), 3500); }
 async function copyText(t){
-  try{await navigator.clipboard.writeText(t);return true}catch(e){}
-  const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();
-  let ok=false;try{ok=document.execCommand('copy')}catch(e){} ta.remove();return ok;
+  try { await navigator.clipboard.writeText(t); return true; } catch(e) {}
+  const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select();
+  let ok = false; try { ok = document.execCommand('copy'); } catch(e) {} ta.remove(); return ok;
 }
-async function openPath(oid,path){
-  if(location.protocol.startsWith('http') && TOKEN){
-    try{const r=await fetch('/open?oid='+oid,{headers:{'X-Token':TOKEN}});
-      if(r.ok){toast('Открываю в Проводнике…');return}}catch(e){}
+async function openPath(oid, path){
+  if (location.protocol.startsWith('http') && TOKEN){
+    try { const r = await fetch('/open?oid='+oid, {headers:{'X-Token':TOKEN}});
+      if (r.ok){ toast(R('toast_opening')); return; } } catch(e) {}
   }
   await copyText(path);
-  toast('Путь скопирован. Нажмите Win+R, вставьте (Ctrl+V) и Enter — откроется Проводник.');
+  toast(R('toast_copied_hint'));
 }
 
-const state={levels:new Set(['safe','caution','danger','unknown']),q:'',cat:'',small:false,sort:'size'};
-const cats=[...new Set(D.groups.map(g=>g.category))].sort((a,b)=>a.localeCompare(b,'ru'));
-const SMALL=100*MB;
+const state = {levels:new Set(LEVELS), q:'', cat:'', small:false, sort:'size'};
 
 function header(){
-  const d=D.disk, t=D.totals;
-  const safeAll=t.safe;
-  let bar='', legend='';
-  if(d){
-    const segs=[['safe',t.safe,'Можно удалять'],['caution',t.caution,'С последствиями'],['danger',t.danger,'Системное'],
-      ['unknown',t.unknown,'Неизвестно'],['other',D.other+D.unaccounted,'Прочее и неучтённое']];
-    for(const [k,v,l] of segs){const w=v/d.total*100; if(w>0) bar+=`<i style="width:${w}%;background:var(--${k})" title="${l}: ${fmt(v)}"></i>`;
-      legend+=`<span style="--c:var(--${k})">${l} — ${fmt(v)}</span>`}
-    legend+=`<span style="--c:var(--free)">Свободно — ${fmt(d.free)} из ${fmt(d.total)}</span>`;
+  const d = D.disk, t = D.totals;
+  const created = new Date(D.created);
+  const date = isNaN(created) ? D.created : created.toLocaleString(L.locale, {dateStyle:'medium', timeStyle:'short'});
+  let bar = '', legend = '';
+  if (d){
+    const segs = [['safe',t.safe,L.levels.safe],['caution',t.caution,L.levels.caution],['danger',t.danger,R('seg_danger')],
+      ['unknown',t.unknown,L.levels.unknown],['other',D.other+D.unaccounted,R('seg_other')]];
+    for (const [k,v,l] of segs){ const w = v/d.total*100;
+      if (w > 0) bar += `<i style="width:${w}%;background:var(--${k})" title="${esc(l)}: ${fmt(v)}"></i>`;
+      legend += `<span style="--c:var(--${k})">${esc(l)} — ${fmt(v)}</span>`; }
+    legend += `<span style="--c:var(--free)">${R('seg_free',{free:fmt(d.free), total:fmt(d.total)})}</span>`;
   }
+  const codes = Object.keys(D.langs);
+  const switcher = codes.length > 1 ? `<div class="langsw" role="group" aria-label="${esc(R('language'))}">${
+    codes.map(c => `<button data-lang="${c}" aria-pressed="${c===lang}" title="${esc(D.langs[c].name)}">${c.toUpperCase()}</button>`).join('')}</div>` : '';
+  const note = d ? `<div class="note">${R('disk_note',{used:fmt(d.used), total:fmt(d.total), free:fmt(d.free), scanned:fmt(D.scanned)})}${
+      D.unaccounted > GB ? R('disk_unaccounted',{size:fmt(D.unaccounted)}) : ''}${
+      D.cloud > GB ? R('disk_cloud',{size:fmt(D.cloud)}) : ''}.</div>` : '';
   return `
-  <h1>Что лежит на диске ${esc(D.root)}</h1>
-  <div class="meta">Отчёт от ${esc(D.created)} · сканирование ${String(D.duration).replace('.',',')} с · ${num(D.n_dirs)} папок, ${num(D.n_files)} файлов · программа ничего не удаляет</div>
+  <div class="head"><div>
+    <h1>${esc(R('title',{root:D.root}))}</h1>
+    <div class="meta">${esc(R('meta',{date, sec:String(D.duration).replace('.', L.decimal), dirs:num(D.n_dirs), files:num(D.n_files)}))}</div>
+  </div>${switcher}</div>
   <div class="hero">
-    <div class="lead">Можно безопасно освободить</div>
-    <div class="big">~${fmt(safeAll)}</div>
-    <div class="sub">Ещё <b>~${fmt(t.caution)}</b> — можно, но с последствиями (читайте пояснения в 🟡). ${t.unknown?`Не распознано: <b>${fmt(t.unknown)}</b> в крупных папках.`:''}</div>
-    ${d?`<div class="note">Занято ${fmt(d.used)} из ${fmt(d.total)}, свободно <b>${fmt(d.free)}</b>. Просканировано ${fmt(D.scanned)}${D.unaccounted>GB?`; ещё ~${fmt(D.unaccounted)} занято тем, что прочитать не удалось (точки восстановления, защищённые папки)`:''}${D.cloud>GB?`; ${fmt(D.cloud)} в OneDrive и других облаках хранятся только в облаке и места не занимают`:''}.</div>`:''}
+    <div class="lead">${R('hero_lead')}</div>
+    <div class="big">~${fmt(t.safe)}</div>
+    <div class="sub">${R('hero_sub',{size:fmt(t.caution)})} ${t.unknown ? R('hero_unknown',{size:fmt(t.unknown)}) : ''}</div>
+    ${note}
     <div class="diskbar">${bar}</div>
     <div class="legend">${legend}</div>
   </div>
   <div class="stats">
-    ${['safe','caution','danger','unknown'].map(k=>`<div class="stat ${k}" data-only="${k}"><div class="l">${LV[k].label}</div><div class="v">${fmt(t[k])}</div></div>`).join('')}
+    ${LEVELS.map(k => `<div class="stat ${k}" data-only="${k}"><div class="l">${esc(levelLabel(k))}</div><div class="v">${fmt(t[k])}</div></div>`).join('')}
   </div>`;
 }
 
 function startBlock(){
-  const top=D.groups.filter(g=>g.level==='safe'&&!g.inaccessible).sort((a,b)=>b.excl-a.excl).slice(0,6).filter(g=>g.excl>=50*MB);
-  if(!top.length) return '';
-  return `<section class="block start"><h2>С чего начать</h2><ol>${top.map(g=>`<li><b>${fmt(g.excl)}</b> — ${esc(g.title)}<div class="how">${esc(g.how)}</div></li>`).join('')}</ol>
-  <div class="extra">Совет: многое из списка чистится одним действием — Параметры → Система → Память → Временные файлы.</div></section>`;
+  const top = D.groups.filter(g => g.level==='safe' && !g.inaccessible).sort((a,b) => b.excl-a.excl).slice(0,6).filter(g => g.excl >= 50*MB);
+  if (!top.length) return '';
+  return `<section class="block start"><h2>${R('start_title')}</h2><ol>${
+    top.map(g => `<li><b>${fmt(g.excl)}</b> — ${esc(titleOf(g))}<div class="how">${esc(tx(g.how))}</div></li>`).join('')}</ol>
+  <div class="extra">${R('start_tip')}</div></section>`;
 }
 
 function controls(){
-  const cnt=k=>D.groups.filter(g=>g.level===k).length;
+  const cnt = k => D.groups.filter(g => g.level === k).length;
+  const cats = [...new Set(D.groups.map(g => g.category))].sort((a,b) => catName(a).localeCompare(catName(b), L.locale));
   return `<div class="controls">
-    <button class="chip" data-lv="all" aria-pressed="false">Все</button>
-    ${['safe','caution','danger','unknown'].map(k=>`<button class="chip" data-lv="${k}" aria-pressed="${state.levels.has(k)}">${LV[k].label}<span class="n">${cnt(k)}</span></button>`).join('')}
-    <select id="cat"><option value="">Все категории</option>${cats.map(c=>`<option>${esc(c)}</option>`).join('')}</select>
-    <select id="sort"><option value="size">По размеру</option><option value="excl">По «чистому» размеру</option><option value="name">По названию</option></select>
-    <input type="search" id="q" placeholder="Поиск: Chrome, Steam, node_modules, путь…">
-    <label class="chk"><input type="checkbox" id="small"> мелкие (&lt;100 МБ)</label>
+    <button class="chip" data-lv="all" aria-pressed="false">${R('all')}</button>
+    ${LEVELS.map(k => `<button class="chip" data-lv="${k}" aria-pressed="false">${esc(levelLabel(k))}<span class="n">${cnt(k)}</span></button>`).join('')}
+    <select id="cat"><option value="">${R('all_categories')}</option>${cats.map(c => `<option value="${esc(c)}">${esc(catName(c))}</option>`).join('')}</select>
+    <select id="sort"><option value="size">${R('sort_size')}</option><option value="excl">${R('sort_excl')}</option><option value="name">${R('sort_name')}</option></select>
+    <input type="search" id="q" placeholder="${esc(R('search'))}">
+    <label class="chk"><input type="checkbox" id="small"> ${esc(R('small'))}</label>
   </div><div class="count" id="count"></div><div id="list"></div>`;
 }
 
-function card(g,maxSize){
-  const m0=g.members[0];
-  const many=g.members.length>1;
-  const pct=Math.max(0.5,g.size/maxSize*100);
-  let sizeNote='';
-  if(g.kind==='container') sizeNote=`<div class="extra">Это остаток: всего в ${many?'этих папках':'папке'} ${fmt(g.members.reduce((s,m)=>s+m.total,0))}, крупное внутри разобрано отдельными строками.</div>`;
-  else if(g.kind==='unknown' && m0.total>m0.size+MB) sizeNote=`<div class="extra">Всего в папке ${fmt(m0.total)}, из них не распознано ${fmt(m0.size)} (остальное описано отдельными строками).</div>`;
-  else if(g.excl+100*MB<g.size) sizeNote=`<div class="extra">Из них ${fmt(g.size-g.excl)} описаны отдельными строками ниже/выше (например, кэш внутри).</div>`;
-  const inacc=g.inaccessible?`<div class="extra warn">Нет доступа на чтение — размер не определён. Запустите программу от имени администратора, чтобы увидеть больше.</div>`:'';
-  let body='';
-  if(g.kind==='unknown'){
-    body=`<div class="guess">Догадка: ${esc(g.guess||'')}</div>
-      <ul class="evidence">${(g.evidence||[]).map(e=>`<li>${esc(e)}</li>`).join('')}</ul>
-      <div class="howbox"><b>Что делать</b>Этой папки нет в базе знаний — не удаляйте вслепую. Если это программа или игра — удаляйте через Параметры → Приложения → Установленные приложения или через её лаунчер. Если это ваши файлы — решайте сами. Можно дописать папку в knowledge_base.json.</div>`;
+function card(g, maxSize){
+  const m0 = g.members[0], many = g.members.length > 1;
+  const pct = Math.max(0.5, g.size/maxSize*100);
+  let note = '';
+  if (g.kind === 'container') note = R(many ? 'note_container_many' : 'note_container_one', {total:fmt(g.members.reduce((s,m) => s+m.total, 0))});
+  else if (g.kind === 'unknown' && m0.total > m0.size+MB) note = R('note_unknown', {total:fmt(m0.total), size:fmt(m0.size)});
+  else if (g.excl + 100*MB < g.size) note = R('note_nested', {size:fmt(g.size-g.excl)});
+  note = note ? `<div class="extra">${note}</div>` : '';
+  const inacc = g.inaccessible ? `<div class="extra warn">${R('inaccessible')}</div>` : '';
+  let body;
+  if (g.kind === 'unknown'){
+    body = `<div class="guess">${esc(R('guess',{text:tx(g.guess)}))}</div>
+      <ul class="evidence">${(tx(g.evidence) || []).map(e => `<li>${esc(e)}</li>`).join('')}</ul>
+      <div class="howbox"><b>${R('unknown_todo_title')}</b>${esc(R('unknown_todo'))}</div>`;
   } else {
-    body=`<div class="what">${esc(g.what)}</div>${g.how?`<div class="howbox"><b>Как правильно чистить</b>${esc(g.how)}</div>`:''}`;
+    const how = tx(g.how);
+    body = `<div class="what">${esc(tx(g.what))}</div>${how ? `<div class="howbox"><b>${R('how_title')}</b>${esc(how)}</div>` : ''}`;
   }
-  const top=(!many && m0.top && m0.top.length)?`<div class="extra">${g.kind==='kb'?'Крупнейшее внутри':'Крупнейшее нераспознанное внутри'}:<div class="top">${m0.top.slice(0,6).map(([n,s])=>`<span>${esc(n)} <b>${fmt(s)}</b></span>`).join('')}</div></div>`:'';
-  const members=many?`<details class="sub"${g.members.length<=4?' open':''}><summary>${g.members.length} ${plural(g.members.length,'папка','папки','папок')}</summary><ul class="members">${
-     g.members.slice(0,60).map(m=>`<li><span class="p">${esc(m.path)}</span><span class="s">${m.inaccessible?'нет доступа':fmt(m.size)}</span><button class="btn small" data-open="${m.oid}" data-path="${esc(m.path)}">Открыть</button></li>`).join('')
-     }${g.members.length>60?`<li><span class="p">…и ещё ${g.members.length-60}</span></li>`:''}</ul></details>`:'';
+  const top = (!many && m0.top && m0.top.length) ? `<div class="extra">${R(g.kind==='kb' ? 'top_kb' : 'top_unknown')}:<div class="top">${
+    m0.top.slice(0,6).map(([n,s]) => `<span>${esc(n)} <b>${fmt(s)}</b></span>`).join('')}</div></div>` : '';
+  const members = many ? `<details class="sub"${g.members.length <= 4 ? ' open' : ''}><summary>${g.members.length} ${esc(plural(g.members.length, L.report.folders))}</summary><ul class="members">${
+     g.members.slice(0,60).map(m => `<li><span class="p">${esc(m.path)}</span><span class="s">${m.inaccessible ? R('no_access') : fmt(m.size)}</span><button class="btn small" data-open="${m.oid}" data-path="${esc(m.path)}">${R('open_small')}</button></li>`).join('')
+     }${g.members.length > 60 ? `<li><span class="p">${R('and_more',{n:g.members.length-60})}</span></li>` : ''}</ul></details>` : '';
   return `<div class="card ${g.level}">
-    <div class="row1"><span class="badge">${LV[g.level].label}</span><span class="title">${esc(g.title)}</span><span class="cat">${esc(g.category)}</span><span class="size">${g.inaccessible?'?':fmt(g.size)}</span></div>
+    <div class="row1"><span class="badge">${esc(levelLabel(g.level))}</span><span class="title">${esc(titleOf(g))}</span><span class="cat">${esc(catName(g.category))}</span><span class="size">${g.inaccessible ? '?' : fmt(g.size)}</span></div>
     <div class="bar"><i style="width:${pct}%"></i></div>
-    <div class="path">${esc(m0.path)}${many?` <span style="color:var(--dim)">+ ещё ${g.members.length-1}</span>`:''}</div>
-    ${body}${sizeNote}${inacc}${top}${members}
-    <div class="actions">${!many?`<button class="btn" data-open="${m0.oid}" data-path="${esc(m0.path)}">📂 Открыть в Проводнике</button>`:''}<button class="btn" data-copy="${esc(many?g.members.map(m=>m.path).join('\n'):m0.path)}">Копировать путь</button></div>
+    <div class="path">${esc(m0.path)}${many ? ` <span style="color:var(--dim)">${R('plus_more',{n:g.members.length-1})}</span>` : ''}</div>
+    ${body}${note}${inacc}${top}${members}
+    <div class="actions">${!many ? `<button class="btn" data-open="${m0.oid}" data-path="${esc(m0.path)}">${R('open_explorer')}</button>` : ''}<button class="btn" data-copy="${esc(many ? g.members.map(m => m.path).join('\n') : m0.path)}">${R('copy_path')}</button></div>
   </div>`;
 }
-function plural(n,a,b,c){const m10=n%10,m100=n%100;if(m10===1&&m100!==11)return a;if(m10>=2&&m10<=4&&(m100<10||m100>=20))return b;return c}
 
 function renderList(){
-  const q=state.q.trim().toLowerCase();
-  let gs=D.groups.filter(g=>state.levels.has(g.level)
-    && (!state.cat||g.category===state.cat)
-    && (state.small||g.size>=SMALL||g.inaccessible&&g.level!=='danger')
-    && (!q||(g.title+' '+g.what+' '+(g.guess||'')+' '+g.members.map(m=>m.path).join(' ')).toLowerCase().includes(q)));
-  if(state.sort==='name') gs.sort((a,b)=>a.title.localeCompare(b.title,'ru'));
-  else if(state.sort==='excl') gs.sort((a,b)=>b.excl-a.excl);
-  const max=Math.max(1,...D.groups.map(g=>g.size));
-  document.getElementById('count').textContent=`Показано ${gs.length} из ${D.groups.length}`+(state.small?'':' (мелкие скрыты)');
-  document.getElementById('list').innerHTML=gs.length?gs.map(g=>card(g,max)).join(''):'<div class="empty">Ничего не найдено</div>';
+  const q = state.q.trim().toLowerCase();
+  const gs = D.groups.filter(g => state.levels.has(g.level)
+    && (!state.cat || g.category === state.cat)
+    && (state.small || g.size >= SMALL || (g.inaccessible && g.level !== 'danger'))
+    && (!q || [titleOf(g), tx(g.what), tx(g.guess), ...g.members.map(m => m.path)].join(' ').toLowerCase().includes(q)));
+  if (state.sort === 'name') gs.sort((a,b) => titleOf(a).localeCompare(titleOf(b), L.locale));
+  else if (state.sort === 'excl') gs.sort((a,b) => b.excl-a.excl);
+  const max = Math.max(1, ...D.groups.map(g => g.size));
+  document.getElementById('count').textContent = R('shown',{n:gs.length, total:D.groups.length}) + (state.small ? '' : R('small_hidden'));
+  document.getElementById('list').innerHTML = gs.length ? gs.map(g => card(g, max)).join('') : `<div class="empty">${R('nothing')}</div>`;
 }
 
 function footer(){
   return `<footer>
-  <b>Как читать отчёт</b>
-  <ul>
-   <li>🟢 — можно удалять без вреда (кэши, временные файлы). Всё равно лучше чистить способом из подсказки, а не вручную.</li>
-   <li>🟡 — можно, но с последствиями: потеряете откат, придётся перекачивать, это ваши файлы и т.п.</li>
-   <li>🔴 — нельзя удалять вручную: сломается Windows или программы.</li>
-   <li>❔ — папки больше ${fmt(D.unknown_min)}, которых нет в базе знаний; рядом — догадка, что это.</li>
-   <li>Размер папок — логический (как в «Свойствах»). Для WinSxS он завышен из-за жёстких ссылок. Файлы OneDrive «только в облаке» не считаются.</li>
-   <li>Сумма «можно освободить» не учитывает вложенность дважды, но это оценка: часть файлов может быть занята запущенными программами.</li>
-  </ul>
-  ${D.n_inacc?`<p>Не удалось прочитать папок: <b>${num(D.n_inacc)}</b>${D.is_admin?'':' — запустите от имени администратора, чтобы увидеть больше'}. Например:</p><div class="mono">${D.inaccessible.slice(0,12).map(esc).join('<br>')}</div>`:''}
-  <p>DiskExplain · база знаний: knowledge_base.json рядом с программой — её можно дополнять.</p>
+  <b>${R('legend_title')}</b>
+  <ul>${['legend_safe','legend_caution','legend_danger','legend_unknown','legend_sizes','legend_estimate']
+      .map(k => `<li>${esc(R(k,{size:fmt(D.unknown_min)}))}</li>`).join('')}</ul>
+  ${D.n_inacc ? `<p>${R('inacc_count',{n:num(D.n_inacc)})}${D.is_admin ? '' : R('inacc_admin')}${R('inacc_examples')}</p><div class="mono">${D.inaccessible.slice(0,12).map(esc).join('<br>')}</div>` : ''}
+  <p>${esc(R('footer_kb'))} · v${esc(D.version || '')}</p>
   </footer>`;
 }
 
-const app=document.getElementById('app');
-app.innerHTML=header()+startBlock()+controls()+footer();
-document.getElementById('q').addEventListener('input',e=>{state.q=e.target.value;renderList()});
-document.getElementById('cat').addEventListener('change',e=>{state.cat=e.target.value;renderList()});
-document.getElementById('sort').addEventListener('change',e=>{state.sort=e.target.value;renderList()});
-document.getElementById('small').addEventListener('change',e=>{state.small=e.target.checked;renderList()});
-function syncChips(){document.querySelectorAll('.chip[data-lv]').forEach(b=>{const k=b.dataset.lv;b.setAttribute('aria-pressed',k==='all'?String(state.levels.size===4):String(state.levels.has(k)&&state.levels.size<4))})}
-document.querySelectorAll('.chip[data-lv]').forEach(b=>b.addEventListener('click',()=>{
-  const k=b.dataset.lv;
-  if(k==='all'||(state.levels.size===1&&state.levels.has(k))) state.levels=new Set(['safe','caution','danger','unknown']);
-  else state.levels=new Set([k]);
-  syncChips();renderList();
-}));
-document.querySelectorAll('.stat[data-only]').forEach(s=>s.addEventListener('click',()=>{
-  state.levels=new Set([s.dataset.only]);syncChips();renderList();
-  document.querySelector('.controls').scrollIntoView({behavior:'smooth'});
-}));
-document.addEventListener('click',e=>{
-  const o=e.target.closest('[data-open]'); if(o){openPath(o.dataset.open,o.dataset.path);return}
-  const c=e.target.closest('[data-copy]'); if(c){copyText(c.dataset.copy).then(()=>toast('Путь скопирован'))}
+function syncChips(){
+  document.querySelectorAll('.chip[data-lv]').forEach(b => { const k = b.dataset.lv;
+    b.setAttribute('aria-pressed', k === 'all' ? String(state.levels.size === 4) : String(state.levels.has(k) && state.levels.size < 4)); });
+}
+
+function mount(){
+  document.documentElement.lang = lang;
+  document.title = 'DiskExplain — ' + R('title',{root:D.root});
+  const app = document.getElementById('app');
+  app.innerHTML = header() + startBlock() + controls() + footer();
+  const q = document.getElementById('q'), cat = document.getElementById('cat'),
+        sort = document.getElementById('sort'), small = document.getElementById('small');
+  q.value = state.q; cat.value = state.cat; sort.value = state.sort; small.checked = state.small;
+  q.addEventListener('input', e => { state.q = e.target.value; renderList(); });
+  cat.addEventListener('change', e => { state.cat = e.target.value; renderList(); });
+  sort.addEventListener('change', e => { state.sort = e.target.value; renderList(); });
+  small.addEventListener('change', e => { state.small = e.target.checked; renderList(); });
+  syncChips(); renderList();
+}
+
+document.addEventListener('click', e => {
+  const lb = e.target.closest('[data-lang]');
+  if (lb){ lang = lb.dataset.lang; L = D.langs[lang];
+    try { localStorage.setItem(LS_KEY, lang); } catch(err) {}
+    mount(); return; }
+  const chip = e.target.closest('.chip[data-lv]');
+  if (chip){ const k = chip.dataset.lv;
+    state.levels = (k === 'all' || (state.levels.size === 1 && state.levels.has(k))) ? new Set(LEVELS) : new Set([k]);
+    syncChips(); renderList(); return; }
+  const stat = e.target.closest('.stat[data-only]');
+  if (stat){ state.levels = new Set([stat.dataset.only]); syncChips(); renderList();
+    document.querySelector('.controls').scrollIntoView({behavior:'smooth'}); return; }
+  const o = e.target.closest('[data-open]');
+  if (o){ openPath(o.dataset.open, o.dataset.path); return; }
+  const c = e.target.closest('[data-copy]');
+  if (c){ copyText(c.dataset.copy).then(() => toast(R('toast_copied'))); }
 });
-syncChips();renderList();
+mount();
 </script>
 </body>
 </html>
