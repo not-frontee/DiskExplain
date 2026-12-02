@@ -1,0 +1,16 @@
+# Отчёты содержат пути и имена файлов с вашего компьютера — не публикуем
+reports/
+*.report.json
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Редакторы и система
+.vscode/
+.idea/
+.claude/
+Thumbs.db
+desktop.ini

@@ -1,0 +1,29 @@
+name: 🐞 Bug report / Ошибка
+description: The app crashed, calculated something wrong or the report looks broken / Программа упала, посчитала неправильно или отчёт выглядит не так
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please do not attach the whole report or JSON: they contain paths and file names from your computer. Copy only the relevant part.
+        Не прикладывайте отчёт или JSON целиком: в них пути и имена файлов с вашего компьютера. Скопируйте только нужный фрагмент.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened / Что случилось
+      description: What you did, what you expected and what you got. / Что вы делали, что ожидали и что получилось.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Error text from the console window / Текст ошибки из окна программы
+      render: text
+  - type: input
+    id: versions
+    attributes:
+      label: Versions / Версии
+      description: "Windows, Python (`python --version`), DiskExplain (`python diskexplain.py --version`)"
+      placeholder: "Windows 11 24H2, Python 3.13.1, DiskExplain 1.0.0"
+    validations:
+      required: true

@@ -1,0 +1,44 @@
+name: 📁 Add a folder to the knowledge base / Добавить папку в базу
+description: The app does not know a folder (❔ unknown) or describes it wrong / Программа не знает папку или описывает её неправильно
+labels: ["knowledge base"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you! **Please do not include personal data**: replace your user name in paths with `%USERPROFILE%`, `%LOCALAPPDATA%` etc.
+        Спасибо! **Не вставляйте личные данные**: имя пользователя в путях замените на `%USERPROFILE%`, `%LOCALAPPDATA%` и т.п.
+  - type: input
+    id: path
+    attributes:
+      label: Folder path / Путь к папке
+      placeholder: "%LOCALAPPDATA%/SomeApp/Cache"
+    validations:
+      required: true
+  - type: input
+    id: program
+    attributes:
+      label: Which app owns it / Какой программе принадлежит
+      placeholder: "SomeApp 2.4"
+    validations:
+      required: true
+  - type: dropdown
+    id: level
+    attributes:
+      label: Is it safe to delete? / Можно ли удалять?
+      options:
+        - 🟢 Safe (cache, temp files) / Можно (кэш, временные файлы)
+        - 🟡 Has consequences / С последствиями
+        - 🔴 Do not delete / Нельзя
+        - Not sure / Не знаю
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: The right way to clean it / Как правильно чистить
+      description: App settings, a command, etc. A link to official docs is great. / Через настройки программы, команду и т.п. Ссылка на документацию — отлично.
+  - type: input
+    id: size
+    attributes:
+      label: Approximate size on your PC / Примерный размер у вас
+      placeholder: "4.2 GB"
