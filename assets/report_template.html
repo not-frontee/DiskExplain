@@ -50,6 +50,8 @@ input[type=search],select{background:var(--panel);border:1px solid var(--line);c
 input[type=search]{flex:1;min-width:180px}
 label.chk{font-size:13px;color:var(--muted);display:flex;gap:6px;align-items:center;cursor:pointer}
 .count{font-size:13px;color:var(--muted);margin:10px 0 0}
+.countrow{display:flex;justify-content:space-between;align-items:flex-end;gap:8px;flex-wrap:wrap}
+.countrow .tools{margin:0}
 .card{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--c);border-radius:12px;padding:14px 16px;margin-top:10px}
 .card.safe{--c:var(--safe)} .card.caution{--c:var(--caution)} .card.danger{--c:var(--danger)} .card.unknown{--c:var(--unknown)}
 .row1{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
@@ -190,6 +192,46 @@ function levelLabel(k){ return ICON[k]+' '+L.levels[k]; }
 function titleOf(g){ return tx(g.title) + (g.kind === 'container' ? R('other_suffix') : ''); }
 function toast(t){ const el = document.getElementById('toast'); el.textContent = t; el.classList.add('on');
   clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.remove('on'), 3500); }
+// All unknown folders as plain text, to send to the knowledge base: the user's own folders become
+// %VARIABLES% (in paths and in the explanations), nothing else is added.
+function anonAll(s){
+  let out = String(s ?? '');
+  for (const [from, to] of (D.anon || [])){
+    const re = new RegExp(from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+    out = out.replace(re, to);
+  }
+  return out;
+}
+function unknownGroups(){ return D.groups.filter(g => g.kind === 'unknown'); }
+function unknownText(){
+  const gs = unknownGroups(), nl = '\r\n';
+  const lines = [R('unk_head', {v: D.version, n: gs.length, root: D.root, date: when(D.created)}), ''];
+  gs.forEach((g, i) => {
+    g.members.forEach((m, j) => lines.push((j ? '   ' : (i + 1) + '. ') + anonPath(m.path) + ' — ' + fmt(m.size)));
+    const guess = tx(g.guess);
+    if (guess) lines.push('   ' + R('unk_guess') + ': ' + anonAll(guess));
+    for (const e of (tx(g.evidence) || [])) lines.push('   - ' + anonAll(e));
+    const top = g.members[0].top || [];
+    if (top.length) lines.push('   ' + R('unk_inside') + ': ' + top.slice(0, 8).map(([n, s]) => n + ' ' + fmt(s)).join('; '));
+    lines.push('');
+  });
+  return lines.join(nl);
+}
+function unknownButtons(){
+  const n = unknownGroups().length;
+  if (!n) return '';
+  const t = esc(R('unk_title'));
+  return `<div class="tools"><button class="btn" data-unk="copy" title="${t}">${esc(R('unk_copy', {n}))}</button><button class="btn" data-unk="save" title="${t}">${esc(R('unk_save'))}</button></div>`;
+}
+function saveUnknown(){
+  const blob = new Blob(['\ufeff' + unknownText()], {type: 'text/plain;charset=utf-8'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'DiskExplain — ' + R('unk_file') + '.txt';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
 async function copyText(t){
   try { await navigator.clipboard.writeText(t); return true; } catch(e) {}
   const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select();
@@ -284,7 +326,7 @@ function controls(){
     <select id="sort"><option value="size">${R('sort_size')}</option><option value="name">${R('sort_name')}</option>${P ? `<option value="growth">${R('sort_growth')}</option>` : ''}</select>
     <input type="search" id="q" placeholder="${esc(R('search'))}">
     <label class="chk"><input type="checkbox" id="small"> ${esc(R('small'))}</label>
-  </div><div class="count" id="count"></div><div id="list"></div>`;
+  </div><div class="countrow"><div class="count" id="count"></div>${unknownButtons()}</div><div id="list"></div>`;
 }
 
 function card(g, maxSize){
@@ -393,6 +435,12 @@ document.addEventListener('click', e => {
   if (o){ openPath(o.dataset.open, o.dataset.path); return; }
   const c = e.target.closest('[data-copy]');
   if (c){ copyText(c.dataset.copy).then(() => toast(R('toast_copied'))); return; }
+  const uk = e.target.closest('[data-unk]');
+  if (uk){
+    if (uk.dataset.unk === 'copy') copyText(unknownText()).then(() => toast(R('toast_unk_copied')));
+    else saveUnknown();
+    return;
+  }
   if (e.target.closest('[data-theme-toggle]')){ theme = theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = theme;
     try { localStorage.setItem(TH_KEY, theme); } catch(err) {} mount(); return; }
   const kh = e.target.closest('[data-kbhelp]');

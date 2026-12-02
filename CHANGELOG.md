@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/), versions: [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+- "Copy unknown folders" and "Save as .txt" next to the list: all unknown folders as one text (paths with
+  %USERPROFILE% etc. instead of your folders, size, guess, what is inside), to send for the knowledge base.
+
 ## 2.2.0 — 2026-12-02
 
 ### Added
