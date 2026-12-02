@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/), versions: [Semantic Versioning](https://semver.org/).
 
+## 1.1.2 — 2026-12-02
+
+### Added
+- Knowledge base: TikTok LIVE Studio (program and data) and Roblox installed in Program Files.
+  Found by testing on a second PC.
+
 ## 1.1.1 — 2026-12-02
 
 ### Fixed
