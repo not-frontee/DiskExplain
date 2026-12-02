@@ -8,21 +8,21 @@ on:
 jobs:
   test:
     runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ["3.8", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          python-version: ${{ matrix.python }}
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
 
       - name: Validate knowledge base
-        run: python diskexplain.py --check-kb
+        run: cargo run --release -- --check-kb
 
       - name: Tests
-        run: python -m unittest discover -s tests -v
+        run: cargo test --release
+
+      - name: Lints
+        run: cargo clippy --release --all-targets -- -D warnings
 
       - name: Smoke test (scan a folder)
-        run: python diskexplain.py "$env:RUNNER_TEMP" --no-server --no-open -q --out report.html
+        run: cargo run --release -- "$env:RUNNER_TEMP" --no-server --no-open --no-history -q --out report.html

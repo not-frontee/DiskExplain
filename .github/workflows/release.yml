@@ -1,0 +1,40 @@
+# A tag like v2.1.0 builds DiskExplain.exe from that commit and attaches it to a draft release.
+# Check the draft on GitHub (Releases), add the notes from CHANGELOG.md and publish it by hand.
+name: Release build
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Tests
+        run: cargo test --release
+
+      - name: Build
+        run: cargo build --release
+
+      - name: Check the version matches the tag
+        run: |
+          $v = (./target/release/diskexplain.exe --version) -replace '^DiskExplain\s+', ''
+          if ("v$v" -ne "${{ github.ref_name }}") { throw "Cargo.toml says $v, the tag is ${{ github.ref_name }}" }
+
+      - name: Prepare files
+        run: |
+          Copy-Item target/release/diskexplain.exe DiskExplain.exe
+          (Get-FileHash DiskExplain.exe -Algorithm SHA256).Hash.ToLower() + "  DiskExplain.exe" | Out-File -Encoding ascii DiskExplain.exe.sha256
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: |
+            DiskExplain.exe
+            DiskExplain.exe.sha256

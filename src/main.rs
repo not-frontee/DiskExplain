@@ -1,0 +1,427 @@
+//! DiskExplain — a Windows disk analyzer that explains what your folders are.
+//!
+//! One self-contained .exe: the knowledge base, the language files and the report template are
+//! embedded at build time. A `knowledge_base.json` or a `lang` folder next to the exe overrides them.
+//! The app NEVER deletes anything; it only reads sizes and explains.
+
+use serde_json::{json, Map, Value};
+use std::ffi::c_void;
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::io::Write;
+use std::os::windows::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+const MB: u64 = 1024 * 1024;
+const GB: u64 = 1024 * MB;
+const MIN_ITEM: u64 = MB;
+const RETAIN_CHILD: u64 = MB;
+const FALLBACK_LANG: &str = "en";
+
+const FA_SPARSE: u32 = 0x200;
+const FA_COMPRESSED: u32 = 0x800;
+const FA_OFFLINE: u32 = 0x1000;
+const FA_RECALL_ON_OPEN: u32 = 0x40000;
+const FA_RECALL_ON_DATA_ACCESS: u32 = 0x400000;
+const FA_CLOUD: u32 = FA_OFFLINE | FA_RECALL_ON_OPEN | FA_RECALL_ON_DATA_ACCESS;
+const LEVELS: [&str; 3] = ["safe", "caution", "danger"];
+
+const EMBEDDED_KB: &str = include_str!("../assets/knowledge_base.json");
+const EMBEDDED_LANGS: &[&str] = &[include_str!("../assets/lang/en.json"), include_str!("../assets/lang/ru.json")];
+const TEMPLATE: &str = include_str!("../assets/report_template.html");
+
+mod winapi;
+mod paths;
+mod lang;
+mod kb;
+mod scan;
+mod guess;
+mod report;
+mod server;
+mod history;
+#[cfg(test)]
+mod tests;
+
+use winapi::*;
+use paths::*;
+use lang::*;
+use kb::*;
+use scan::*;
+use guess::*;
+use report::*;
+use server::*;
+use history::*;
+
+// ───────────────────────────── --check-kb ─────────────────────────────
+
+fn check_kb(kb_text: Result<String, String>, kb_name: &str, langs: &[Lang], l: &Lang) -> i32 {
+    let kb = match kb_text.and_then(|t| KnowledgeBase::load(&t, &build_profiles())) {
+        Ok(k) => k,
+        Err(e) => {
+            eprintln!("{}", l.t("cli", "kb_error", &[("path", kb_name), ("err", &e)]));
+            return 1;
+        }
+    };
+    let mut errors = vec![];
+    for e in &kb.entries {
+        for lg in langs {
+            if lg.data["categories"].get(&e.category).is_none() {
+                errors.push(format!("{}: unknown category '{}' in lang/{}.json", e.id, e.category, lg.code));
+            }
+        }
+    }
+    if !errors.is_empty() {
+        errors.truncate(5);
+        eprintln!("{}", l.t("cli", "kb_error", &[("path", kb_name), ("err", &errors.join("; "))]));
+        return 1;
+    }
+    let count = |lv: &str| kb.entries.iter().filter(|e| e.level == lv).count().to_string();
+    println!("{}", l.t("cli", "kb_ok", &[("n", &kb.entries.len().to_string()), ("safe", &count("safe")), ("caution", &count("caution")), ("danger", &count("danger"))]));
+    for lg in langs {
+        if lg.code == kb.base_lang {
+            continue;
+        }
+        let missing = kb.missing_translations(&lg.code);
+        if missing.is_empty() {
+            println!("{}", l.t("cli", "kb_complete", &[("lang", &lg.code)]));
+        } else {
+            let ids: Vec<&str> = missing.iter().take(8).map(|s| s.as_str()).collect();
+            println!("{}", l.t("cli", "kb_missing", &[("lang", &lg.code), ("n", &missing.len().to_string()), ("ids", &ids.join(", "))]));
+        }
+    }
+    0
+}
+
+// ───────────────────────────── help ─────────────────────────────
+
+fn usage(l: &Lang) -> String {
+    let u = l.s("help", "usage");
+    let pad = " ".repeat(u.chars().count() + 18);
+    format!("{}: DiskExplain.exe [root] [--lang LANG] [--kb KB] [--out OUT] [--json JSON] [--unknown-min-gb GB]\n{}[--threads N] [--no-open] [--no-server] [--no-guess] [--no-history] [-q] [--check-kb] [--version] [-h]", u, pad)
+}
+
+fn print_help(l: &Lang) {
+    let h = |k: &str| l.s("help", k);
+    let (pos, opts) = (h("arguments"), h("options"));
+    println!("{}\n", usage(l));
+    println!("{}\n", h("description"));
+    println!("{}:", pos);
+    println!("  {:<20}  {}\n", "root", h("root"));
+    println!("{}:", opts);
+    let rows = [
+        ("-h, --help", h("help")), ("--lang LANG", h("lang")), ("--kb KB", h("kb")), ("--out OUT", h("out")),
+        ("--json JSON", h("json")), ("--unknown-min-gb GB", h("unknown_min_gb")), ("--threads N", h("threads")), ("--no-open", h("no_open")),
+        ("--no-server", h("no_server")), ("--no-guess", h("no_guess")), ("--no-history", h("no_history")), ("-q, --quiet", h("quiet")),
+        ("--check-kb", h("check_kb")), ("--version", h("version")),
+    ];
+    for (k, v) in rows {
+        println!("  {:<20}  {}", k, v);
+    }
+}
+
+// ───────────────────────────── main ─────────────────────────────
+
+fn normalize_root(arg: &str) -> String {
+    let mut a = arg.trim().trim_matches('"').trim().replace('/', "\\");
+    if a.is_empty() {
+        a = format!("{}\\", std::env::var("SYSTEMDRIVE").unwrap_or_else(|_| "C:".into()));
+    }
+    if a.len() == 2 && a.ends_with(':') {
+        a.push('\\');
+    }
+    if a.ends_with("\\.") {
+        a.truncate(a.len() - 1);
+    }
+    // like os.path.abspath: relative paths, "." and ".." are resolved
+    let p = std::path::absolute(&a).unwrap_or_else(|_| PathBuf::from(&a));
+    let mut s = p.to_string_lossy().to_string();
+    while s.len() > 3 && s.ends_with('\\') {
+        s.pop();
+    }
+    s
+}
+
+fn choose_language(requested: &str, langs: &[Lang], system: &str) -> String {
+    let req = requested.to_lowercase();
+    if req != "auto" && langs.iter().any(|l| l.code == req) {
+        return req;
+    }
+    if langs.iter().any(|l| l.code == system) {
+        return system.to_string();
+    }
+    if langs.iter().any(|l| l.code == FALLBACK_LANG) { FALLBACK_LANG.to_string() } else { langs[0].code.clone() }
+}
+
+#[derive(Debug)]
+struct Args {
+    root: String,
+    lang: String,
+    kb: Option<String>,
+    out: Option<String>,
+    json: Option<String>,
+    min_gb: f64,
+    threads: Option<usize>,
+    no_open: bool,
+    no_server: bool,
+    no_guess: bool,
+    no_history: bool,
+    quiet: bool,
+    check_kb: bool,
+    help: bool,
+    version: bool,
+}
+
+/// A command-line mistake; the message is translated where it is printed.
+#[derive(Debug, PartialEq)]
+enum ArgError {
+    Unknown(String),
+    NeedsValue(String),
+    NotANumber(String, String),
+}
+
+impl ArgError {
+    fn text(&self, l: &Lang) -> String {
+        match self {
+            ArgError::Unknown(a) => l.t("cli", "arg_unknown", &[("arg", a)]),
+            ArgError::NeedsValue(o) => l.t("cli", "arg_value", &[("opt", o)]),
+            ArgError::NotANumber(o, v) => l.t("cli", "arg_number", &[("opt", o), ("value", v)]),
+        }
+    }
+}
+
+fn parse_args(args: &[String]) -> Result<Args, ArgError> {
+    let mut a = Args { root: String::new(), lang: "auto".into(), kb: None, out: None, json: None, min_gb: 1.0, threads: None,
+        no_open: false, no_server: false, no_guess: false, no_history: false, quiet: false, check_kb: false, help: false, version: false };
+    let mut root_set = false;
+    let mut i = 0;
+    while i < args.len() {
+        let s = args[i].as_str();
+        // --opt=value is accepted too, as in argparse
+        let (name, inline) = match s.split_once('=') {
+            Some((n, v)) if s.starts_with("--") => (n, Some(v.to_string())),
+            _ => (s, None),
+        };
+        let mut value = || -> Result<String, ArgError> {
+            if let Some(v) = &inline {
+                return Ok(v.clone());
+            }
+            i += 1;
+            // like argparse: the next option is not taken as this option's value
+            match args.get(i) {
+                Some(v) if !v.starts_with("--") => Ok(v.clone()),
+                _ => Err(ArgError::NeedsValue(name.to_string())),
+            }
+        };
+        match name {
+            "--lang" => a.lang = value()?,
+            "--kb" => a.kb = Some(value()?),
+            "--out" => a.out = Some(value()?),
+            "--json" => a.json = Some(value()?),
+            "--unknown-min-gb" => {
+                let v = value()?;
+                a.min_gb = v.trim().replace(',', ".").parse().map_err(|_| ArgError::NotANumber(name.to_string(), v.clone()))?;
+            }
+            "--threads" => {
+                let v = value()?;
+                let n: usize = v.trim().parse().map_err(|_| ArgError::NotANumber(name.to_string(), v.clone()))?;
+                a.threads = Some(n.clamp(1, 64));
+            }
+            "--no-open" => a.no_open = true,
+            "--no-server" => a.no_server = true,
+            "--no-guess" => a.no_guess = true,
+            "--no-history" => a.no_history = true,
+            "-q" | "--quiet" => a.quiet = true,
+            "--check-kb" => a.check_kb = true,
+            "--version" => a.version = true,
+            "-h" | "--help" | "/?" => a.help = true,
+            _ if s.starts_with('-') && s.len() > 1 && !root_set => return Err(ArgError::Unknown(s.to_string())),
+            _ if !root_set => {
+                a.root = s.to_string();
+                root_set = true;
+            }
+            _ => return Err(ArgError::Unknown(s.to_string())),
+        }
+        i += 1;
+    }
+    Ok(a)
+}
+
+/// The knowledge base text: --kb, else knowledge_base.json next to the exe, else the embedded one.
+fn kb_source(kb_arg: &Option<String>, exe_dir: &Path) -> (Result<String, String>, String) {
+    let path = kb_arg.clone().or_else(|| {
+        let p = exe_dir.join("knowledge_base.json");
+        if p.exists() { Some(p.to_string_lossy().to_string()) } else { None }
+    });
+    match path {
+        Some(p) => (fs::read_to_string(&p).map_err(|e| e.to_string()), p),
+        None => (Ok(EMBEDDED_KB.to_string()), "knowledge_base.json (embedded)".into()),
+    }
+}
+
+fn run(argv: &[String]) -> i32 {
+    let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|x| x.to_path_buf())).unwrap_or_default();
+    let langs = load_languages(&exe_dir);
+    if langs.is_empty() {
+        eprintln!("No language files found");
+        return 2;
+    }
+    // the language is needed before full parsing, so errors and help are already translated
+    let requested = argv.iter().position(|a| a == "--lang").and_then(|i| argv.get(i + 1).cloned())
+        .or_else(|| argv.iter().find_map(|a| a.strip_prefix("--lang=").map(|s| s.to_string())))
+        .unwrap_or_else(|| "auto".into());
+    let lang = choose_language(&requested, &langs, system_ui_language());
+    let l = langs.iter().find(|x| x.code == lang).unwrap();
+    let _ = PRESS_ENTER.set(l.s("cli", "press_enter"));
+    if !["auto", lang.as_str()].contains(&requested.to_lowercase().as_str()) {
+        let avail: Vec<&str> = langs.iter().map(|x| x.code.as_str()).collect();
+        eprintln!("{}", l.t("cli", "lang_unknown", &[("req", &requested), ("lang", &lang), ("available", &avail.join(", "))]));
+    }
+    let args = match parse_args(argv) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("{}\n\n{}", usage(l), l.t("cli", "arg_error", &[("err", &e.text(l))]));
+            return 2;
+        }
+    };
+    if args.help {
+        print_help(l);
+        return 0;
+    }
+    if args.version {
+        println!("DiskExplain {}", VERSION);
+        return 0;
+    }
+    let (kb_text, kb_name) = kb_source(&args.kb, &exe_dir);
+    if args.check_kb {
+        return check_kb(kb_text, &kb_name, &langs, l);
+    }
+
+    let root = normalize_root(&args.root);
+    let rp = Path::new(&root);
+    if !rp.is_dir() {
+        let key = if rp.exists() { "not_a_folder" } else { "not_found" };
+        eprintln!("{}", l.t("cli", key, &[("root", &root)]));
+        return 2;
+    }
+    let profiles = build_profiles();
+    let kb = match kb_text.and_then(|t| KnowledgeBase::load(&t, &profiles)) {
+        Ok(k) => k,
+        Err(e) => {
+            eprintln!("{}", l.t("cli", "kb_error", &[("path", &kb_name), ("err", &e)]));
+            return 2;
+        }
+    };
+
+    println!("{}", l.t("cli", "scanning", &[("root", &root), ("n", &kb.entries.len().to_string())]));
+    println!("{}", l.s("cli", "never_deletes"));
+    if !is_admin() {
+        println!("{}", l.s("cli", "admin_hint"));
+    }
+    let t0 = Instant::now();
+    let unknown_min = (args.min_gb.max(0.0) * GB as f64) as u64;
+    let mut sc = Scanner::new(&kb, unknown_min, if args.quiet { None } else { Some(l) });
+    let threads = args.threads.unwrap_or_else(|| default_threads(&root));
+    let ok = if threads > 1 { sc.run_parallel(&root, threads) } else { sc.run(&root) };
+    if !ok {
+        eprintln!("{}", l.t("cli", "no_access", &[("root", &root)]));
+        return 2;
+    }
+    let dur = t0.elapsed().as_secs_f64();
+    println!("{}", l.t("cli", "done", &[("sec", &format!("{:.0}", dur)), ("dirs", &group_digits(sc.n_dirs)), ("files", &group_digits(sc.n_files)), ("size", &l.size(sc.total))]));
+    if !args.no_guess {
+        println!("{}", l.s("cli", "analyzing"));
+    }
+    let mut report = build_report(&sc, &kb, &root, &profiles, dur, &langs, &lang, !args.no_guess);
+    println!();
+    for lv in ["safe", "caution", "danger", "unknown"] {
+        println!("{}", l.t("cli", &format!("sum_{}", lv), &[("size", &l.size(report["totals"][lv].as_u64().unwrap_or(0)))]));
+    }
+    let stamp = local_stamp(); // one time for the report name and the history
+    if !args.no_history {
+        compare_with_history(&mut report, &root, &stamp, l);
+    }
+
+    let page = render_html(&report, "");
+    let out = match save_page(&page, args.out.as_deref(), &root, &stamp, &exe_dir, l) {
+        Some(p) => p,
+        None => return 1,
+    };
+    let outs = out.to_string_lossy().to_string();
+    println!("\n{}", l.t("cli", "saved", &[("path", outs.as_str())]));
+    if let Some(j) = &args.json {
+        let text = serde_json::to_string_pretty(&report).unwrap_or_default();
+        if let Err(e) = fs::write(j, text) {
+            eprintln!("{}", l.t("cli", "write_failed", &[("path", j), ("err", &e.to_string())]));
+            return 1;
+        }
+        println!("{}", l.t("cli", "json_saved", &[("path", j)]));
+    }
+    if args.no_server {
+        if !args.no_open {
+            shell_open(&outs);
+        }
+        return 0;
+    }
+    let open_map: Vec<(String, bool)> = sc.items.iter().map(|it| (it.path.clone(), it.is_file)).collect();
+    serve(&report, open_map, !args.no_open, l)
+}
+
+/// Adds "what changed since the last scan" to the report and remembers this scan.
+fn compare_with_history(report: &mut Value, root: &str, stamp: &str, l: &Lang) {
+    let Some(dir) = history_dir() else { return };
+    if let Some(prev) = load_previous(&dir, root) {
+        attach(report, &prev);
+        if let Some(d) = used_delta(report) {
+            let date = prev["local"].as_str().unwrap_or("?");
+            println!("{}", l.t("cli", "since_last", &[("date", date), ("used", &l.size_delta(d))]));
+        }
+    }
+    let shown = format!("{} {}:{}", &stamp[..10], &stamp[11..13], &stamp[13..15]);
+    let _ = save(&dir, root, &snapshot(report, &shown), stamp);
+}
+
+/// Writes the HTML page to --out, or to "reports" next to the exe, or to the temp folder
+/// (when the exe folder is not writable, e.g. in Program Files). None after printing the error.
+fn save_page(page: &str, out: Option<&str>, root: &str, stamp: &str, exe_dir: &Path, l: &Lang) -> Option<PathBuf> {
+    if let Some(o) = out {
+        let p = std::path::absolute(o).unwrap_or_else(|_| PathBuf::from(o));
+        if let Some(d) = p.parent() {
+            let _ = fs::create_dir_all(d);
+        }
+        return match fs::write(&p, page) {
+            Ok(()) => Some(p),
+            Err(e) => {
+                eprintln!("{}", l.t("cli", "write_failed", &[("path", &p.to_string_lossy()), ("err", &e.to_string())]));
+                None
+            }
+        };
+    }
+    let drive: String = root.chars().filter(|c| c.is_ascii_alphanumeric()).take(10).collect();
+    let drive = if drive.is_empty() { "root".to_string() } else { drive };
+    let name = format!("diskexplain_{}_{}.html", drive, stamp);
+    for dir in [exe_dir.join("reports"), std::env::temp_dir().join("DiskExplain")] {
+        let p = dir.join(&name);
+        if fs::create_dir_all(&dir).is_ok() && fs::write(&p, page).is_ok() {
+            return Some(p);
+        }
+    }
+    eprintln!("{}", l.s("cli", "save_failed"));
+    None
+}
+
+/// "Press Enter…" in the language chosen by `run`, for the pause after an error.
+static PRESS_ENTER: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let code = run(&args);
+    if code != 0 && own_console() {
+        // otherwise the error message disappears together with the window
+        let text = PRESS_ENTER.get().cloned().unwrap_or_else(|| "Press Enter to close this window.".into());
+        eprint!("\n{}", text);
+        let _ = std::io::stdin().read_line(&mut String::new());
+    }
+    std::process::exit(code);
+}

@@ -2,6 +2,42 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/), versions: [Semantic Versioning](https://semver.org/).
 
+## 2.1.0 — 2026-12-02
+
+### Added
+- Multi-threaded scan: about 1 million files in ~10 seconds on an SSD instead of ~60. The report is exactly the same as with one thread.
+  Hard disks are detected and scanned in one thread; `--threads N` sets the number by hand.
+- Unknown folders are analyzed in parallel too.
+- Comparison with the previous scan: the console and the report show what grew, shrank, appeared or disappeared,
+  each card shows its change, and the list can be sorted by growth. Summaries are kept in `%LOCALAPPDATA%\DiskExplain\history`; `--no-history` turns this off.
+- Knowledge base: War Thunder, Microsoft Flight Simulator, VK Play, STALCRAFT, Path of Exile, Windows offline maps,
+  Notion, Figma, Obsidian, Postman, built-in WebView2 browser data of unknown apps, Audacity unsaved projects,
+  Internet Download Manager unfinished downloads, Kdenlive cache (377 entries).
+- Guesses recognize backup images (Acronis, Macrium, AOMEI, Veeam).
+
+### Changed
+- Name hints in guesses come only from the folder's own part of the path: a folder inside `Temp\claude\` no longer "looks like Claude",
+  and a user named "Gamer" no longer makes every folder "look like a game".
+- All messages are translated, including command-line errors; `--unknown-min-gb 0,5` is accepted with a comma.
+
+### Fixed
+- An error in the middle of listing a folder (for example an unplugged drive) could hang the scan.
+- When started by double-click, an error message no longer disappears with the window: the program waits for Enter.
+- A broken `lang\*.json` next to the program no longer stops it from starting.
+- A program or folder name with `{braces}` no longer garbles the guess text.
+- A file name can no longer break the report page.
+- `.` and `..` in the path are resolved.
+
+## 2.0.0 — 2026-12-02
+
+### Changed
+- Rewritten in Rust: one `DiskExplain.exe` of about 1 MB, no Python needed. The knowledge base, languages and report template
+  are built in; a `knowledge_base.json` or a `lang` folder next to the program overrides them.
+- The same features and the same results as 1.1.2 (checked on a full scan of drive C:).
+
+### Added
+- `--help` in the user's language.
+
 ## 1.1.2 — 2026-12-02
 
 ### Added

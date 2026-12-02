@@ -2,11 +2,15 @@
 reports/
 *.report.json
 
-# Python
-__pycache__/
-*.pyc
-.venv/
-venv/
+# Rust: сборка
+target/
+
+# Собранная программа: выкладывается в Releases, а не в репозиторий
+/DiskExplain.exe
+
+# Локальные заметки и резервные копии, не для репозитория
+/README_TEST.md
+/release-2.0/
 
 # Редакторы и система
 .vscode/

@@ -23,7 +23,7 @@ body:
     id: versions
     attributes:
       label: Versions / Версии
-      description: "Windows, Python (`python --version`), DiskExplain (`python diskexplain.py --version`)"
-      placeholder: "Windows 11 24H2, Python 3.13.1, DiskExplain 1.0.0"
+      description: "Windows, DiskExplain (`DiskExplain.exe --version`), SSD or HDD"
+      placeholder: "Windows 11 24H2, DiskExplain 2.1.0, SSD"
     validations:
       required: true

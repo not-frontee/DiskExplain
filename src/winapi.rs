@@ -1,0 +1,334 @@
+//! Windows API calls: disk space, compressed size, registry, .exe version info, opening files,
+//! disk type, local time and the console.
+
+use super::*;
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetUserDefaultUILanguage() -> u16;
+    fn GetDiskFreeSpaceExW(dir: *const u16, free_caller: *mut u64, total: *mut u64, total_free: *mut u64) -> i32;
+    fn GetCompressedFileSizeW(name: *const u16, high: *mut u32) -> u32;
+    fn GetLastError() -> u32;
+    fn SetLastError(code: u32);
+    fn LoadLibraryW(name: *const u16) -> isize;
+    fn GetProcAddress(module: isize, name: *const u8) -> *const c_void;
+    fn CreateFileW(name: *const u16, access: u32, share: u32, sa: *const c_void, disposition: u32, flags: u32, template: isize) -> isize;
+    fn DeviceIoControl(h: isize, code: u32, inb: *const c_void, insz: u32, outb: *mut c_void, outsz: u32, ret: *mut u32, ov: *mut c_void) -> i32;
+    fn CloseHandle(h: isize) -> i32;
+    fn GetLocalTime(t: *mut SystemTime16);
+    fn GetConsoleProcessList(list: *mut u32, count: u32) -> u32;
+}
+#[link(name = "shell32")]
+extern "system" {
+    fn IsUserAnAdmin() -> i32;
+    fn ShellExecuteW(hwnd: isize, op: *const u16, file: *const u16, params: *const u16, dir: *const u16, show: i32) -> isize;
+}
+#[link(name = "advapi32")]
+extern "system" {
+    fn RegOpenKeyExW(key: isize, sub: *const u16, opts: u32, sam: u32, out: *mut isize) -> i32;
+    fn RegEnumKeyExW(key: isize, index: u32, name: *mut u16, cch: *mut u32, reserved: *mut u32, class: *mut u16, cch_class: *mut u32, ft: *mut u64) -> i32;
+    fn RegQueryValueExW(key: isize, name: *const u16, reserved: *mut u32, typ: *mut u32, data: *mut u8, cb: *mut u32) -> i32;
+    fn RegCloseKey(key: isize) -> i32;
+}
+#[link(name = "bcrypt")]
+extern "system" {
+    fn BCryptGenRandom(alg: isize, buf: *mut u8, len: u32, flags: u32) -> i32;
+}
+
+const SW_SHOWNORMAL: i32 = 1;
+const BCRYPT_USE_SYSTEM_PREFERRED_RNG: u32 = 2;
+const FILE_SHARE_READ_WRITE: u32 = 1 | 2;
+const OPEN_EXISTING: u32 = 3;
+const INVALID_HANDLE: isize = -1;
+const IOCTL_STORAGE_QUERY_PROPERTY: u32 = 0x002D_1400;
+const STORAGE_DEVICE_SEEK_PENALTY_PROPERTY: u32 = 7;
+const HKEY_CURRENT_USER: isize = 0x8000_0001u32 as i32 as isize;
+const HKEY_LOCAL_MACHINE: isize = 0x8000_0002u32 as i32 as isize;
+const KEY_READ: u32 = 0x20019;
+const KEY_WOW64_64KEY: u32 = 0x100;
+const KEY_WOW64_32KEY: u32 = 0x200;
+const REG_SZ: u32 = 1;
+const REG_EXPAND_SZ: u32 = 2;
+
+pub(crate) fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// Path with the \\?\ prefix, so paths longer than 260 characters work in raw WinAPI calls.
+pub(crate) fn to_ext(p: &str) -> String {
+    if p.starts_with("\\\\?\\") {
+        p.to_string()
+    } else if let Some(rest) = p.strip_prefix("\\\\") {
+        format!("\\\\?\\UNC\\{}", rest)
+    } else {
+        format!("\\\\?\\{}", p)
+    }
+}
+
+/// Real on-disk size of compressed/sparse files (.vhdx and the like).
+pub(crate) fn allocated_size(path: &str) -> Option<u64> {
+    let w = wide(&to_ext(path));
+    let mut high = 0u32;
+    unsafe {
+        SetLastError(0);
+        let low = GetCompressedFileSizeW(w.as_ptr(), &mut high);
+        if low == 0xFFFF_FFFF && GetLastError() != 0 {
+            return None;
+        }
+        Some(((high as u64) << 32) + low as u64)
+    }
+}
+
+/// Opens a file, folder or URL with its default handler (like os.startfile).
+pub(crate) fn shell_open(target: &str) -> bool {
+    let (op, f) = (wide("open"), wide(target));
+    unsafe { ShellExecuteW(0, op.as_ptr(), f.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL) > 32 }
+}
+
+/// 24 random bytes as hex, for the page's token.
+pub(crate) fn random_token() -> String {
+    let mut b = [0u8; 24];
+    if unsafe { BCryptGenRandom(0, b.as_mut_ptr(), b.len() as u32, BCRYPT_USE_SYSTEM_PREFERRED_RNG) } != 0 {
+        // practically never happens: fall back to the standard library's randomly keyed hasher
+        use std::hash::{BuildHasher, Hasher};
+        let rs = std::collections::hash_map::RandomState::new();
+        for (i, chunk) in b.chunks_mut(8).enumerate() {
+            let mut h = rs.build_hasher();
+            h.write_usize(i);
+            chunk.copy_from_slice(&h.finish().to_le_bytes()[..chunk.len()]);
+        }
+    }
+    b.iter().map(|x| format!("{:02x}", x)).collect()
+}
+
+// ─────────────── .exe version info (version.dll, loaded at run time) ───────────────
+// The GNU toolchain has no import library for version.dll, so the three functions are looked up.
+
+type GetFileVersionInfoSizeWFn = unsafe extern "system" fn(*const u16, *mut u32) -> u32;
+type GetFileVersionInfoWFn = unsafe extern "system" fn(*const u16, u32, u32, *mut c_void) -> i32;
+type VerQueryValueWFn = unsafe extern "system" fn(*const c_void, *const u16, *mut *mut c_void, *mut u32) -> i32;
+
+struct VersionApi {
+    size: GetFileVersionInfoSizeWFn,
+    info: GetFileVersionInfoWFn,
+    query: VerQueryValueWFn,
+}
+
+fn version_api() -> Option<&'static VersionApi> {
+    static API: std::sync::OnceLock<Option<VersionApi>> = std::sync::OnceLock::new();
+    API.get_or_init(|| unsafe {
+        let m = LoadLibraryW(wide("version.dll").as_ptr());
+        if m == 0 {
+            return None;
+        }
+        let f = |n: &[u8]| GetProcAddress(m, n.as_ptr());
+        let (a, b, c) = (f(b"GetFileVersionInfoSizeW\0"), f(b"GetFileVersionInfoW\0"), f(b"VerQueryValueW\0"));
+        if a.is_null() || b.is_null() || c.is_null() {
+            return None;
+        }
+        Some(VersionApi {
+            size: std::mem::transmute::<*const c_void, GetFileVersionInfoSizeWFn>(a),
+            info: std::mem::transmute::<*const c_void, GetFileVersionInfoWFn>(b),
+            query: std::mem::transmute::<*const c_void, VerQueryValueWFn>(c),
+        })
+    })
+    .as_ref()
+}
+
+/// ProductName / CompanyName / FileDescription from the .exe resources.
+pub(crate) fn exe_version_info(path: &str) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    let Some(api) = version_api() else { return out };
+    let w = wide(&to_ext(path));
+    unsafe {
+        let size = (api.size)(w.as_ptr(), std::ptr::null_mut());
+        if size == 0 {
+            return out;
+        }
+        let mut buf = vec![0u8; size as usize];
+        if (api.info)(w.as_ptr(), 0, size, buf.as_mut_ptr() as *mut c_void) == 0 {
+            return out;
+        }
+        let blk = buf.as_ptr() as *const c_void;
+        let (mut lp, mut ln): (*mut c_void, u32) = (std::ptr::null_mut(), 0);
+        // the languages the file declares, then the usual English and Russian ones
+        let mut cps: Vec<(u16, u16)> = vec![];
+        if (api.query)(blk, wide("\\VarFileInfo\\Translation").as_ptr(), &mut lp, &mut ln) != 0 && ln >= 4 && !lp.is_null() {
+            let raw = std::slice::from_raw_parts(lp as *const u16, (ln / 2) as usize);
+            for pair in raw.as_chunks::<2>().0 {
+                cps.push((pair[0], pair[1]));
+            }
+        }
+        cps.extend([(0x0409, 0x04B0), (0x0409, 0x04E4), (0x0419, 0x04B0)]);
+        for key in ["ProductName", "CompanyName", "FileDescription"] {
+            for (lang, cp) in &cps {
+                let q = wide(&format!("\\StringFileInfo\\{:04x}{:04x}\\{}", lang, cp, key));
+                if (api.query)(blk, q.as_ptr(), &mut lp, &mut ln) != 0 && ln > 1 && !lp.is_null() {
+                    let s = std::slice::from_raw_parts(lp as *const u16, (ln - 1) as usize);
+                    let s = s.split(|c| *c == 0).next().unwrap_or(&[]);
+                    let v = String::from_utf16_lossy(s).trim().to_string();
+                    if !v.is_empty() {
+                        out.insert(key.to_string(), v);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+// ───────────────────── installed programs (registry) ─────────────────────
+
+/// A REG_SZ / REG_EXPAND_SZ value (not expanded, like Python's winreg), or "".
+fn reg_string(key: isize, name: &str) -> String {
+    let n = wide(name);
+    let (mut typ, mut cb) = (0u32, 0u32);
+    unsafe {
+        if RegQueryValueExW(key, n.as_ptr(), std::ptr::null_mut(), &mut typ, std::ptr::null_mut(), &mut cb) != 0
+            || (typ != REG_SZ && typ != REG_EXPAND_SZ)
+        {
+            return String::new();
+        }
+        let mut buf = vec![0u16; cb as usize / 2 + 1];
+        let mut cb2 = (buf.len() * 2) as u32;
+        if RegQueryValueExW(key, n.as_ptr(), std::ptr::null_mut(), &mut typ, buf.as_mut_ptr() as *mut u8, &mut cb2) != 0 {
+            return String::new();
+        }
+        buf.truncate(cb2 as usize / 2);
+        let s = buf.split(|c| *c == 0).next().unwrap_or(&[]);
+        String::from_utf16_lossy(s).trim().to_string()
+    }
+}
+
+/// The folder of an installed program: InstallLocation, else the folder of its DisplayIcon.
+fn install_folder(location: &str, icon: &str) -> String {
+    let loc = location.trim_matches('"');
+    if !loc.is_empty() || icon.is_empty() {
+        return loc.to_string();
+    }
+    let ic = icon.split(',').next().unwrap_or("").trim().trim_matches('"').replace('/', "\\");
+    let il = ic.to_lowercase();
+    if !(il.ends_with(".exe") || il.ends_with(".ico") || il.ends_with(".dll")) {
+        return String::new();
+    }
+    let mut dir = ic.rfind('\\').map(|j| ic[..j].to_string()).unwrap_or_default();
+    if dir.len() == 2 && dir.ends_with(':') {
+        dir.push('\\');
+    }
+    dir
+}
+
+/// Installed programs from the registry: [(normalized folder, name, publisher)].
+pub(crate) fn read_installed_programs() -> Vec<(String, String, String)> {
+    let sub = wide("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall");
+    let sources = [(HKEY_LOCAL_MACHINE, KEY_WOW64_64KEY), (HKEY_LOCAL_MACHINE, KEY_WOW64_32KEY), (HKEY_CURRENT_USER, 0)];
+    // installers, caches and Windows itself are not "the folder of a program"
+    let bad_parts = ["\\windows\\", "\\installer", "package cache", "\\{", "\\system32"];
+    let (mut res, mut seen) = (vec![], HashSet::new());
+    for (hive, flag) in sources {
+        let mut root = 0isize;
+        if unsafe { RegOpenKeyExW(hive, sub.as_ptr(), 0, KEY_READ | flag, &mut root) } != 0 {
+            continue;
+        }
+        for i in 0u32.. {
+            let mut name = [0u16; 512];
+            let mut cch = name.len() as u32;
+            let rc = unsafe { RegEnumKeyExW(root, i, name.as_mut_ptr(), &mut cch, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) };
+            if rc != 0 {
+                break; // no more keys (or an error: stop, as Python's EnumKey does)
+            }
+            let mut kn: Vec<u16> = name[..cch as usize].to_vec();
+            kn.push(0);
+            let mut k = 0isize;
+            if unsafe { RegOpenKeyExW(root, kn.as_ptr(), 0, KEY_READ | flag, &mut k) } != 0 {
+                continue;
+            }
+            let dn = reg_string(k, "DisplayName");
+            let publisher = reg_string(k, "Publisher");
+            let loc = install_folder(&reg_string(k, "InstallLocation"), &reg_string(k, "DisplayIcon"));
+            unsafe { RegCloseKey(k) };
+            if dn.is_empty() || loc.chars().count() < 4 {
+                continue;
+            }
+            let nl = norm(&loc).trim_end_matches('\\').to_string();
+            let nls = format!("{}\\", nl);
+            if bad_parts.iter().any(|b| nls.contains(b)) || ncomp(&nl) < 2 || !seen.insert((nl.clone(), dn.clone())) {
+                continue;
+            }
+            res.push((nl, dn, publisher));
+        }
+        unsafe { RegCloseKey(root) };
+    }
+    res
+}
+
+// ───────────────────────────── system ─────────────────────────────
+
+/// (total, used, free) bytes of the drive of `root`.
+pub(crate) fn disk_usage(root: &str) -> Option<(u64, u64, u64)> {
+    let (mut _avail, mut total, mut free) = (0u64, 0u64, 0u64);
+    let ok = unsafe { GetDiskFreeSpaceExW(wide(root).as_ptr(), &mut _avail, &mut total, &mut free) };
+    if ok != 0 { Some((total, total.saturating_sub(free), free)) } else { None }
+}
+
+pub(crate) fn is_admin() -> bool {
+    unsafe { IsUserAnAdmin() != 0 }
+}
+
+/// Two-letter code of the Windows display language.
+pub(crate) fn system_ui_language() -> &'static str {
+    match unsafe { GetUserDefaultUILanguage() } & 0x3ff {
+        0x19 => "ru", 0x09 => "en", 0x22 => "uk", 0x07 => "de", 0x0a => "es", 0x0c => "fr",
+        _ => "",
+    }
+}
+
+/// true when the drive of `root` is a spinning disk (seek penalty): several threads would only
+/// make the disk head jump around. None when Windows cannot tell (network drives and the like).
+pub(crate) fn has_seek_penalty(root: &str) -> Option<bool> {
+    let b = root.as_bytes();
+    if b.len() < 2 || b[1] != b':' || !b[0].is_ascii_alphabetic() {
+        return None;
+    }
+    let vol = wide(&format!("\\\\.\\{}:", b[0] as char));
+    #[repr(C)]
+    struct Query { property_id: u32, query_type: u32, extra: [u8; 4] }
+    #[repr(C)]
+    struct Penalty { version: u32, size: u32, incurs: u8, _pad: [u8; 3] }
+    unsafe {
+        // access 0: only asks about the device, needs no administrator rights
+        let h = CreateFileW(vol.as_ptr(), 0, FILE_SHARE_READ_WRITE, std::ptr::null(), OPEN_EXISTING, 0, 0);
+        if h == INVALID_HANDLE || h == 0 {
+            return None;
+        }
+        let q = Query { property_id: STORAGE_DEVICE_SEEK_PENALTY_PROPERTY, query_type: 0, extra: [0; 4] };
+        let mut out = Penalty { version: 0, size: 0, incurs: 0, _pad: [0; 3] };
+        let mut ret = 0u32;
+        let ok = DeviceIoControl(h, IOCTL_STORAGE_QUERY_PROPERTY, &q as *const _ as *const c_void, std::mem::size_of::<Query>() as u32,
+            &mut out as *mut _ as *mut c_void, std::mem::size_of::<Penalty>() as u32, &mut ret, std::ptr::null_mut());
+        CloseHandle(h);
+        if ok == 0 || ret < 9 {
+            return None;
+        }
+        Some(out.incurs != 0)
+    }
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct SystemTime16 { y: u16, mo: u16, dow: u16, d: u16, h: u16, mi: u16, s: u16, ms: u16 }
+
+/// Local time as YYYY-MM-DD_HHMMSS (report file names, history).
+pub(crate) fn local_stamp() -> String {
+    let mut t = SystemTime16::default();
+    unsafe { GetLocalTime(&mut t) };
+    format!("{:04}-{:02}-{:02}_{:02}{:02}{:02}", t.y, t.mo, t.d, t.h, t.mi, t.s)
+}
+
+/// true when this process owns its console window, i.e. it was started by a double-click
+/// (or drag and drop) and the window would vanish as soon as the program exits.
+pub(crate) fn own_console() -> bool {
+    let mut ids = [0u32; 4];
+    unsafe { GetConsoleProcessList(ids.as_mut_ptr(), ids.len() as u32) == 1 }
+}

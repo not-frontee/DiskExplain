@@ -1,8 +1,5 @@
 # Единые переводы строк в репозитории
 * text=auto eol=lf
 
-# .bat обязан иметь виндовые переводы строк, иначе cmd путается в метках и goto
-*.bat text eol=crlf
-*.cmd text eol=crlf
-
 *.png binary
+*.exe binary
