@@ -72,6 +72,7 @@
     "lang_unknown": "Language \"{req}\" not found, using \"{lang}\". Available: {available}.",
     "interrupted": "Interrupted.",
     "server_url": "Report opened in your browser: {url}",
+    "server_url_manual": "Report: {url} — open this address in your browser.",
     "server_keep": "\"Open in Explorer\" buttons work while this window is open.",
     "server_close": "Close this window (or press Ctrl+C) when you are done.",
     "arg_unknown": "unknown argument {arg}",

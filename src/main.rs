@@ -268,7 +268,7 @@ fn run(argv: &[String]) -> i32 {
         return 2;
     }
     // the language is needed before full parsing, so errors and help are already translated
-    let requested = argv.iter().position(|a| a == "--lang").and_then(|i| argv.get(i + 1).cloned())
+    let requested = argv.iter().position(|a| a == "--lang").and_then(|i| argv.get(i + 1).filter(|v| !v.starts_with("--")).cloned())
         .or_else(|| argv.iter().find_map(|a| a.strip_prefix("--lang=").map(|s| s.to_string())))
         .unwrap_or_else(|| "auto".into());
     let lang = choose_language(&requested, &langs, system_ui_language());

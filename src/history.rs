@@ -35,7 +35,8 @@ pub(crate) fn snapshot(report: &Value, local_time: &str) -> Value {
     }
     json!({
         "root": report["root"], "created": report["created"], "local": local_time,
-        "scanned": report["scanned"], "disk": report["disk"], "totals": report["totals"], "groups": groups,
+        "scanned": report["scanned"], "disk": report["disk"], "totals": report["totals"],
+        "unknown_min": report["unknown_min"], "groups": groups,
     })
 }
 
@@ -80,19 +81,35 @@ pub(crate) fn save(dir: &Path, root: &str, snap: &Value, stamp: &str) -> std::io
 
 /// Adds the comparison with `prev` to the report: "previous" (when and how much), "prev" on every
 /// group (its size then; null = new since then) and "gone" (groups that are no longer there).
+///
+/// Unknown folders are listed only above the "unknown" threshold, so they are compared only when
+/// both scans used the same threshold; otherwise they get no "prev" at all (the report shows no
+/// change for them). An unknown folder that still exists but fell below the threshold is not "gone".
 pub(crate) fn attach(report: &mut Value, prev: &Value) {
     let pg = prev["groups"].as_object().cloned().unwrap_or_default();
+    let same_threshold = !prev["unknown_min"].is_null() && prev["unknown_min"] == report["unknown_min"];
+    let unknown_path = |key: &str| key.strip_prefix("unknown:").map(|p| p.to_string());
     let mut seen: HashSet<String> = HashSet::new();
     if let Some(groups) = report["groups"].as_array_mut() {
         for g in groups.iter_mut() {
             let key = g["key"].as_str().unwrap_or("").to_string();
-            g["prev"] = pg.get(&key).map(|p| p["size"].clone()).unwrap_or(Value::Null);
+            if unknown_path(&key).is_some() && !same_threshold {
+                if let Some(o) = g.as_object_mut() {
+                    o.remove("prev");
+                }
+            } else {
+                g["prev"] = pg.get(&key).map(|p| p["size"].clone()).unwrap_or(Value::Null);
+            }
             seen.insert(key);
         }
     }
+    let really_gone = |k: &str| match unknown_path(k) {
+        Some(path) => same_threshold && !Path::new(&path).exists(),
+        None => true,
+    };
     let mut gone: Vec<Value> = pg
         .iter()
-        .filter(|(k, p)| !seen.contains(*k) && p["size"].as_u64().unwrap_or(0) >= MB)
+        .filter(|(k, p)| !seen.contains(*k) && p["size"].as_u64().unwrap_or(0) >= MB && really_gone(k))
         .map(|(k, p)| json!({"key": k, "title": p["title"], "level": p["level"], "size": p["size"]}))
         .collect();
     gone.sort_by_key(|g| std::cmp::Reverse(g["size"].as_u64().unwrap_or(0)));

@@ -22,14 +22,20 @@ pub(crate) fn serve(report: &Value, open_map: Vec<(String, bool)>, open_browser:
     };
     let port = srv.local_addr().map(|a| a.port()).unwrap_or(0);
     let url = format!("http://127.0.0.1:{}/", port);
-    println!("\n{}", l.t("cli", "server_url", &[("url", &url)]));
+    let key = if open_browser { "server_url" } else { "server_url_manual" };
+    println!("\n{}", l.t("cli", key, &[("url", &url)]));
     println!("{}", l.s("cli", "server_keep"));
     println!("{}\n", l.s("cli", "server_close"));
     let _ = std::io::stdout().flush();
     if open_browser {
         shell_open(&url);
     }
-    for stream in srv.incoming().flatten() {
+    for stream in srv.incoming() {
+        let Ok(stream) = stream else {
+            // accept() failed (out of resources and the like): wait a little instead of spinning
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            continue;
+        };
         let (page, open_map, token) = (page.clone(), open_map.clone(), token.clone());
         std::thread::spawn(move || {
             let mut s = stream;

@@ -262,8 +262,10 @@ function card(g, maxSize){
   }
   let body;
   if (g.kind === 'unknown'){
-    body = `<div class="guess">${esc(R('guess',{text:tx(g.guess)}))}</div>
-      <ul class="evidence">${(tx(g.evidence) || []).map(e => `<li>${esc(e)}</li>`).join('')}</ul>
+    // no guess with --no-guess: then no empty "Guess:" line either
+    const guess = tx(g.guess), evidence = tx(g.evidence) || [];
+    body = `${guess ? `<div class="guess">${esc(R('guess',{text:guess}))}</div>` : ''}
+      ${evidence.length ? `<ul class="evidence">${evidence.map(e => `<li>${esc(e)}</li>`).join('')}</ul>` : ''}
       <div class="howbox"><b>${R('unknown_todo_title')}</b>${esc(R('unknown_todo'))}</div>`;
   } else {
     const how = tx(g.how);

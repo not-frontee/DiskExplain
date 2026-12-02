@@ -452,3 +452,37 @@ fn new_knowledge_base_entries_match() {
     assert_eq!(id("C:\\Users\\x\\AppData\\Local\\SomeApp\\EBWebView", true), None);
     assert_eq!(ext_group(".tib"), "backups");
 }
+
+#[test]
+fn history_unknown_folders_need_the_same_threshold() {
+    let t = TempDir::new("history_unknown");
+    let still_here = t.0.join("StillHere");
+    fs::create_dir_all(&still_here).unwrap();
+    let key_here = format!("unknown:{}", still_here.to_string_lossy());
+    let key_gone = format!("unknown:{}", t.0.join("Deleted").to_string_lossy());
+    let report = |min: u64, groups: Value| json!({"root": "C:\\", "scanned": 1, "unknown_min": min, "groups": groups});
+    let prev_groups = json!([
+        {"key": key_here, "level": "unknown", "title": "StillHere", "size": 3 * GB},
+        {"key": key_gone, "level": "unknown", "title": "Deleted", "size": 2 * GB},
+        {"key": "unknown:C:\\Other", "level": "unknown", "title": "Other", "size": GB}]);
+    let prev = snapshot(&report(GB, prev_groups), "x");
+    // same threshold: a folder that fell below it is not "gone", a deleted one is
+    let mut now = report(GB, json!([{"key": "unknown:C:\\Other", "level": "unknown", "size": GB}]));
+    attach(&mut now, &prev);
+    let gone: Vec<&str> = now["gone"].as_array().unwrap().iter().map(|g| g["key"].as_str().unwrap()).collect();
+    assert_eq!(gone, vec![key_gone.as_str()]);
+    assert_eq!(now["groups"][0]["prev"], json!(GB));
+    // another threshold: unknown folders are not compared at all
+    let mut now = report(GB / 50, json!([{"key": "unknown:C:\\Other", "level": "unknown", "size": GB},
+                                         {"key": "kb:x", "level": "safe", "size": GB}]));
+    attach(&mut now, &prev);
+    assert!(now["gone"].as_array().unwrap().is_empty());
+    assert!(now["groups"][0].get("prev").is_none());
+    assert!(now["groups"][1]["prev"].is_null()); // a knowledge base group is still compared: new
+}
+
+#[test]
+fn lang_option_without_value_is_not_a_language() {
+    // "--lang --no-open": the language falls back, and parsing reports the missing value
+    assert_eq!(parse_args(&["--lang".into(), "--no-open".into()]).unwrap_err(), ArgError::NeedsValue("--lang".into()));
+}
