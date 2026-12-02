@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/), versions: [Semantic Versioning](https://semver.org/).
 
+## 1.1.1 — 2026-12-02
+
+### Fixed
+- A zero or negative `--unknown-min-gb` no longer lists empty folders as unknown.
+- A clear message when a file is given instead of a folder.
+- The report no longer says "safe to free up ~0 B" when nothing is safe to delete.
+- The launcher handles a trailing backslash in the path (for example a dragged drive `D:\`).
+- CI runs only for the main branch and pull requests (no duplicate runs for tags).
+
 ## 1.1.0 — 2026-12-02
 
 ### Added

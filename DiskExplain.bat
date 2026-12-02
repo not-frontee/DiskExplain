@@ -6,6 +6,8 @@ cd /d "%~dp0"
 rem What to analyze: drag a folder or drive onto this file. Default: C:
 set "TARGET=%~1"
 if "%TARGET%"=="" set "TARGET=C:"
+rem A trailing backslash before the closing quote ("D:\") would escape the quote, so add a dot ("D:\.")
+if "%TARGET:~-1%"=="\" set "TARGET=%TARGET%."
 
 rem Find a real Python. The Microsoft Store "python" stub (opens the Store)
 rem fails the "python -c" check and is skipped.

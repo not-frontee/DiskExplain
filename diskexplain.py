@@ -15,7 +15,7 @@ Python 3.8+, standard library only, Windows 10/11. MIT License.
 """
 from __future__ import annotations
 
-__version__ = "1.1.0"
+__version__ = "1.1.1"
 
 import argparse
 import ctypes
@@ -515,7 +515,7 @@ class Scanner:
     def __init__(self, kb: KnowledgeBase, root: str, unknown_min: int, progress: bool = True, texts=None):
         self.kb = kb
         self.root = root
-        self.unknown_min = unknown_min
+        self.unknown_min = max(int(unknown_min), MIN_ITEM)   # a 0 or negative threshold would list empty folders
         self.progress = progress
         self.texts = texts
         self.items = []
@@ -1194,8 +1194,8 @@ function header(){
   </div>${switcher}</div>
   <div class="hero">
     <div class="lead">${R('hero_lead')}</div>
-    <div class="big">~${fmt(t.safe)}</div>
-    <div class="sub">${R('hero_sub',{size:fmt(t.caution)})} ${t.unknown ? R('hero_unknown',{size:fmt(t.unknown)}) : ''}</div>
+    <div class="big">${t.safe > 0 ? '~'+fmt(t.safe) : fmt(0)}</div>
+    <div class="sub">${t.safe > 0 ? '' : R('hero_none')+' '}${t.caution > 0 ? R('hero_sub',{size:fmt(t.caution)}) : ''} ${t.unknown ? R('hero_unknown',{size:fmt(t.unknown)}) : ''}</div>
     ${note}
     <div class="diskbar">${bar}</div>
     <div class="legend">${legend}</div>
@@ -1467,7 +1467,8 @@ def main(argv=None):
 
     root = normalize_root(args.root)
     if not os.path.isdir(root):
-        print(T("cli", "not_found", root=root), file=sys.stderr)
+        key = "not_a_folder" if os.path.exists(root) else "not_found"
+        print(T("cli", key, root=root), file=sys.stderr)
         return 2
     profiles = build_profiles()
     try:

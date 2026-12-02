@@ -187,6 +187,13 @@ class TestScan(unittest.TestCase):
     def test_totals_do_not_exceed_scanned(self):
         self.assertLessEqual(sum(self.report["totals"].values()), self.scanner.total)
 
+    def test_zero_threshold_lists_no_empty_folders(self):
+        os.makedirs(os.path.join(self.tmp, "empty", "a"), exist_ok=True)
+        kb = dx.KnowledgeBase(KB_PATH, dx.build_profiles())
+        sc = dx.Scanner(kb, os.path.join(self.tmp, "empty"), unknown_min=0, progress=False)
+        sc.run()
+        self.assertEqual([it for it in sc.items if it["kind"] == "unknown"], [])
+
     def test_html_report(self):
         page = dx.render_html(self.report, token="__TOKEN__")
         self.assertNotIn("__DATA__", page)
