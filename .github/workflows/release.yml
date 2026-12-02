@@ -30,7 +30,9 @@ jobs:
       - name: Prepare files
         run: |
           Copy-Item target/release/diskexplain.exe DiskExplain.exe
-          (Get-FileHash DiskExplain.exe -Algorithm SHA256).Hash.ToLower() + "  DiskExplain.exe" | Out-File -Encoding ascii DiskExplain.exe.sha256
+          # one LF-terminated line, so `sha256sum -c DiskExplain.exe.sha256` works too
+          $line = (Get-FileHash DiskExplain.exe -Algorithm SHA256).Hash.ToLower() + "  DiskExplain.exe`n"
+          [IO.File]::WriteAllText("$PWD/DiskExplain.exe.sha256", $line)
 
       - uses: softprops/action-gh-release@v2
         with:
