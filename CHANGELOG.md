@@ -2,6 +2,33 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/), versions: [Semantic Versioning](https://semver.org/).
 
+## 2.2.0 — 2026-12-02
+
+### Added
+- Light theme in the Windows 11 style. By default it follows the Windows setting; a button next to EN | RU switches it.
+- "Help the knowledge base" button on unknown folders: it opens a ready GitHub issue with the path (your own
+  folders replaced by %USERPROFILE%, %APPDATA%…), the size and the guess. Nothing is sent unless you send it.
+- "What changed" can compare with the last scan, a week ago or a month ago. History keeps the last 30 scans
+  plus one a day for 90 days. A scan made by another version of the program is marked: part of the change may
+  come from the updated knowledge base, not from the disk.
+- `--install-menu` / `--uninstall-menu`: "Scan with DiskExplain" in the right-click menu of folders and drives
+  (current user only, no administrator rights).
+- Knowledge base: VS Code / Cursor project data (workspaceStorage), logs, the Insiders cache and the editor itself
+  (with old versions left after updates); Waves; audio plugins (AAX / VST / CLAP: Avid, Plugin Alliance, iZotope,
+  Arturia…); Nexus Mods App.
+
+### Changed
+- The top of the report is shorter: the big number, one plain line about used and free space, and the disk bar.
+  The legend is gone (the tiles below are the legend); technical details (scanned, unaccounted, cloud,
+  inaccessible folders) are folded in the footer.
+- The program window closes by itself after 30 minutes without using the report.
+
+### Fixed
+- Unknown folders in Common Files are named after themselves ("Common Files\Avid" is Avid), not "Common Files".
+
+### Removed
+- `--no-guess` (guessing is fast enough to always run) and the "by own size" sorting.
+
 ## 2.1.2 — 2026-12-02
 
 ### Added

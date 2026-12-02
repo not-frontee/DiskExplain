@@ -33,8 +33,6 @@ h1{font-size:26px;font-weight:650;margin:0 0 4px;letter-spacing:-.01em}
 .stat.safe .v{color:var(--safe)} .stat.caution .v{color:var(--caution)} .stat.danger .v{color:var(--danger)} .stat.unknown .v{color:var(--unknown)}
 .diskbar{display:flex;height:14px;border-radius:7px;overflow:hidden;margin-top:18px;background:var(--free)}
 .diskbar i{display:block;height:100%}
-.legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:8px;font-size:12.5px;color:var(--muted)}
-.legend span::before{content:"";display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;background:var(--c)}
 section.block{margin-top:26px}
 h2{font-size:17px;font-weight:620;margin:0 0 10px}
 .start ol{margin:0;padding-left:22px}
@@ -92,6 +90,17 @@ footer ul{padding-left:18px}
 .row1 .delta{margin-left:auto} .row1 .delta+.size{margin-left:10px}
 .delta.up{color:var(--caution)} .delta.down{color:var(--safe)} .delta.new{color:var(--accent)} .delta.gone{color:var(--dim)}
 .since ul{margin:0;padding-left:20px} .since li{margin:4px 0} .since .dim{color:var(--muted);font-size:13.5px}
+:root[data-theme=light]{--bg:#f3f3f3;--panel:#ffffff;--panel2:#f5f5f5;--line:#e1e1e1;--text:#1b1b1b;--muted:#595959;--dim:#6e6e6e;
+  --safe:#0e7a45;--caution:#985f00;--danger:#c42b1c;--unknown:#4a55c9;--other:#8a909a;--free:#e4e4e4;--accent:#005fb8}
+:root[data-theme=light] .hero{background:#ffffff;border-color:#e1e1e1}
+:root[data-theme=light] .controls{background:rgba(243,243,243,.94)}
+:root[data-theme=light] .langsw button[aria-pressed=true],:root[data-theme=light] .chip[aria-pressed=true]{background:#e3eefa;color:#1b1b1b}
+:root[data-theme=light] button.btn{background:#fbfbfb;border-color:#d1d1d1}
+:root[data-theme=light] button.btn:hover{background:#f0f0f0}
+:root[data-theme=light] #toast{background:#ffffff}
+:root[data-theme=light] .stat:hover{border-color:#c4c4c4}
+.tools{display:flex;gap:8px;flex:none;margin-top:4px}
+footer details summary{cursor:pointer;color:var(--accent)}
 @media (max-width:760px){.stats{grid-template-columns:repeat(2,1fr)}.hero .big{font-size:30px}}
 </style>
 </head>
@@ -115,6 +124,24 @@ function pickLang(){
   return D.langs[D.lang] ? D.lang : Object.keys(D.langs)[0];
 }
 let lang = pickLang(), L = D.langs[lang];
+// theme: the last choice, else the Windows setting
+const TH_KEY = 'diskexplain.theme';
+let theme = (() => { try { const t = localStorage.getItem(TH_KEY); if (t === 'light' || t === 'dark') return t; } catch(e) {}
+  return matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; })();
+document.documentElement.dataset.theme = theme;
+// "Help the knowledge base": the start of a path becomes %VARIABLE%, so no user name leaves the PC
+function anonPath(p){
+  for (const [from, to] of (D.anon || [])){
+    if (p.toLowerCase().startsWith(from.toLowerCase())) return (to + p.slice(from.length)).replace(/\\/g, '/');
+  }
+  return p.replace(/\\/g, '/');
+}
+function kbHelp(key){
+  const g = D.groups.find(x => x.key === key); if (!g || !D.repo) return;
+  const path = anonPath(g.members[0].path), guess = tx(g.guess) || '';
+  const q = new URLSearchParams({template: 'new_folder.yml', title: 'Folder: ' + path, path, program: guess, size: fmt(g.size)});
+  window.open(D.repo + '/issues/new?' + q.toString(), '_blank', 'noopener');
+}
 
 function R(key, vars){
   let s = L.report[key] ?? (D.langs[D.fallback]||{report:{}}).report[key] ?? key;
@@ -138,7 +165,17 @@ function fmtDelta(d){ return (d < 0 ? '−' : '+') + fmt(Math.abs(d)); }
 function when(iso){ const t = new Date(iso);
   return isNaN(t) ? String(iso ?? '') : t.toLocaleString(L.locale, {dateStyle:'medium', timeStyle:'short'}); }
 // comparison with the previous scan (only when the app found one)
-const P = D.previous || null;
+let P = D.previous || null;
+// which earlier scan to compare with: the last one, a week or a month ago (the app sends those it has)
+let base = 0;
+function useBaseline(i){
+  const b = (D.baselines || [])[i]; if (!b) return;
+  base = i;
+  for (const g of D.groups){
+    if (Object.prototype.hasOwnProperty.call(b.prev, g.key)) g.prev = b.prev[g.key]; else delete g.prev;
+  }
+  D.gone = b.gone; D.previous = b.previous; P = b.previous;
+}
 function hasPrev(g){ return P && Object.prototype.hasOwnProperty.call(g, 'prev'); }
 function growth(g){ return g.size - (g.prev ?? 0); }
 function usedDelta(){ return (D.disk && P.disk) ? D.disk.used - P.disk.used : D.scanned - P.scanned; }
@@ -173,35 +210,30 @@ function header(){
   const d = D.disk, t = D.totals;
   const created = new Date(D.created);
   const date = isNaN(created) ? D.created : created.toLocaleString(L.locale, {dateStyle:'medium', timeStyle:'short'});
-  let bar = '', legend = '';
+  // the disk bar; the tiles below are its legend (same colours, same sizes)
+  let bar = '';
   if (d){
     const segs = [['safe',t.safe,L.levels.safe],['caution',t.caution,L.levels.caution],['danger',t.danger,R('seg_danger')],
       ['unknown',t.unknown,L.levels.unknown],['other',D.other+D.unaccounted,R('seg_other')]];
     for (const [k,v,l] of segs){ const w = v/d.total*100;
-      if (w > 0) bar += `<i style="width:${w}%;background:var(--${k})" title="${esc(l)}: ${fmt(v)}"></i>`;
-      legend += `<span style="--c:var(--${k})">${esc(l)} — ${fmt(v)}</span>`; }
-    legend += `<span style="--c:var(--free)">${R('seg_free',{free:fmt(d.free), total:fmt(d.total)})}</span>`;
+      if (w > 0) bar += `<i style="width:${w}%;background:var(--${k})" title="${esc(l)}: ${fmt(v)}"></i>`; }
   }
   const codes = Object.keys(D.langs);
   const switcher = codes.length > 1 ? `<div class="langsw" role="group" aria-label="${esc(R('language'))}">${
     codes.map(c => `<button data-lang="${c}" aria-pressed="${c===lang}" title="${esc(D.langs[c].name)}">${c.toUpperCase()}</button>`).join('')}</div>` : '';
-  const note = d ? `<div class="note">${R('disk_note',{used:fmt(d.used), total:fmt(d.total), free:fmt(d.free), scanned:fmt(D.scanned)})}${
-      D.unaccounted > GB ? R('disk_unaccounted',{size:fmt(D.unaccounted)}) : ''}${
-      D.cloud > GB ? R('disk_cloud',{size:fmt(D.cloud)}) : ''}.</div>` : '';
   return `
   <div class="head"><div>
     <h1>${esc(R('title',{root:D.root}))}</h1>
     <div class="meta">${esc(R('meta',{date, sec:String(D.duration).replace('.', L.decimal), dirs:num(D.n_dirs), files:num(D.n_files)}))}</div>
-  </div>${switcher}</div>
+  </div><div class="tools"><div class="langsw"><button data-theme-toggle>${esc(R(theme === 'dark' ? 'theme_light' : 'theme_dark'))}</button></div>${switcher}</div></div>
   <div class="hero">
     <div class="lead">${R('hero_lead')}</div>
     <div class="big">${t.safe > 0 ? '~'+fmt(t.safe) : fmt(0)}</div>
     <div class="sub">${t.safe > 0 ? '' : R('hero_none')+' '}${t.caution > 0 ? R('hero_sub',{size:fmt(t.caution)}) : ''} ${t.unknown ? R('hero_unknown',{size:fmt(t.unknown)}) : ''}</div>
-    ${note}
+    ${d ? `<div class="note">${esc(R('free_line',{used:fmt(d.used), total:fmt(d.total), free:fmt(d.free)}))}</div>
+    <div class="diskbar">${bar}</div>` : ''}
     ${P ? (() => { const ds = t.safe - (P.totals?.safe ?? 0), v = {date:when(P.created), used:fmtDelta(usedDelta()), safe:fmtDelta(ds)};
       return `<div class="note">${esc(R(Math.abs(ds) >= MB ? 'since_hero' : 'since_hero_short', v))}</div>`; })() : ''}
-    <div class="diskbar">${bar}</div>
-    <div class="legend">${legend}</div>
   </div>
   <div class="stats">
     ${LEVELS.map(k => `<div class="stat ${k}" data-only="${k}"><div class="l">${esc(levelLabel(k))}</div><div class="v">${fmt(t[k])}</div></div>`).join('')}
@@ -234,7 +266,12 @@ function sinceBlock(){
   const body = rows.length ? `<ul>${rows.slice(0, SHOWN).map(li).join('')}</ul>${rest.length ?
       `<details class="more"><summary>${esc(R('show_more',{n:rest.length}))}</summary><ul>${rest.map(li).join('')}</ul></details>` : ''}`
     : `<div class="extra">${esc(R('since_none'))}</div>`;
-  return `<section class="block since"><h2>${esc(R('since_title',{date:when(P.created)}))}</h2>${body}</section>`;
+  const bs = D.baselines || [];
+  const pick = bs.length > 1 ? `<label class="extra">${esc(R('since_vs'))} <select data-baseline>${
+      bs.map((b, i) => `<option value="${i}"${i === base ? ' selected' : ''}>${esc(R('since_vs_' + b.id))} — ${esc(when(b.previous.created))}</option>`).join('')}</select></label>` : '';
+  const ver = P.version !== D.version
+    ? `<div class="extra">${esc(R('since_version', {v: P.version || R('since_version_old')}))}</div>` : '';
+  return `<section class="block since"><h2>${esc(R('since_title',{date:when(P.created)}))}</h2>${pick}${ver}${body}</section>`;
 }
 
 function controls(){
@@ -244,7 +281,7 @@ function controls(){
     <button class="chip" data-lv="all" aria-pressed="false">${R('all')}</button>
     ${LEVELS.map(k => `<button class="chip" data-lv="${k}" aria-pressed="false">${esc(levelLabel(k))}<span class="n">${cnt(k)}</span></button>`).join('')}
     <select id="cat"><option value="">${R('all_categories')}</option>${cats.map(c => `<option value="${esc(c)}">${esc(catName(c))}</option>`).join('')}</select>
-    <select id="sort"><option value="size">${R('sort_size')}</option><option value="excl">${R('sort_excl')}</option><option value="name">${R('sort_name')}</option>${P ? `<option value="growth">${R('sort_growth')}</option>` : ''}</select>
+    <select id="sort"><option value="size">${R('sort_size')}</option><option value="name">${R('sort_name')}</option>${P ? `<option value="growth">${R('sort_growth')}</option>` : ''}</select>
     <input type="search" id="q" placeholder="${esc(R('search'))}">
     <label class="chk"><input type="checkbox" id="small"> ${esc(R('small'))}</label>
   </div><div class="count" id="count"></div><div id="list"></div>`;
@@ -286,7 +323,8 @@ function card(g, maxSize){
     <div class="bar"><i style="width:${pct}%"></i></div>
     <div class="path">${esc(m0.path)}${many ? ` <span style="color:var(--dim)">${R('plus_more',{n:g.members.length-1})}</span>` : ''}</div>
     ${body}${note}${inacc}${top}${members}
-    <div class="actions">${!many ? `<button class="btn" data-open="${m0.oid}" data-path="${esc(m0.path)}">${R('open_explorer')}</button>` : ''}<button class="btn" data-copy="${esc(many ? g.members.map(m => m.path).join('\n') : m0.path)}">${R('copy_path')}</button></div>
+    <div class="actions">${!many ? `<button class="btn" data-open="${m0.oid}" data-path="${esc(m0.path)}">${R('open_explorer')}</button>` : ''}<button class="btn" data-copy="${esc(many ? g.members.map(m => m.path).join('\n') : m0.path)}">${R('copy_path')}</button>${
+       g.kind === 'unknown' && D.repo ? `<button class="btn" data-kbhelp="${esc(g.key)}" title="${esc(R('kb_help_title'))}">${R('kb_help')}</button>` : ''}</div>
   </div>`;
 }
 
@@ -297,7 +335,6 @@ function renderList(){
     && (state.small || g.size >= SMALL || (g.inaccessible && g.level !== 'danger'))
     && (!q || [titleOf(g), tx(g.what), tx(g.guess), ...g.members.map(m => m.path)].join(' ').toLowerCase().includes(q)));
   if (state.sort === 'name') gs.sort((a,b) => titleOf(a).localeCompare(titleOf(b), L.locale));
-  else if (state.sort === 'excl') gs.sort((a,b) => b.excl-a.excl);
   else if (state.sort === 'growth') gs.sort((a,b) => growth(b)-growth(a));
   const max = Math.max(1, ...D.groups.map(g => g.size));
   document.getElementById('count').textContent = R('shown',{n:gs.length, total:D.groups.length}) + (state.small ? '' : R('small_hidden'));
@@ -309,7 +346,11 @@ function footer(){
   <b>${R('legend_title')}</b>
   <ul>${['legend_safe','legend_caution','legend_danger','legend_unknown','legend_sizes','legend_estimate']
       .map(k => `<li>${esc(R(k,{size:fmt(D.unknown_min)}))}</li>`).join('')}</ul>
+  <details><summary>${esc(R('tech_title'))}</summary>
+  ${D.disk ? `<p>${R('disk_note',{used:fmt(D.disk.used), total:fmt(D.disk.total), free:fmt(D.disk.free), scanned:fmt(D.scanned)})}${
+      D.unaccounted > GB ? R('disk_unaccounted',{size:fmt(D.unaccounted)}) : ''}${D.cloud > GB ? R('disk_cloud',{size:fmt(D.cloud)}) : ''}.</p>` : ''}
   ${D.n_inacc ? `<p>${R('inacc_count',{n:num(D.n_inacc)})}${D.is_admin ? '' : R('inacc_admin')}${R('inacc_examples')}</p><div class="mono">${D.inaccessible.slice(0,12).map(esc).join('<br>')}</div>` : ''}
+  </details>
   <p>${esc(R('footer_kb'))} · v${esc(D.version || '')}</p>
   </footer>`;
 }
@@ -331,6 +372,8 @@ function mount(){
   cat.addEventListener('change', e => { state.cat = e.target.value; renderList(); });
   sort.addEventListener('change', e => { state.sort = e.target.value; renderList(); });
   small.addEventListener('change', e => { state.small = e.target.checked; renderList(); });
+  const bsel = app.querySelector('[data-baseline]');
+  if (bsel) bsel.addEventListener('change', e => { useBaseline(+e.target.value); mount(); });
   syncChips(); renderList();
 }
 
@@ -349,7 +392,11 @@ document.addEventListener('click', e => {
   const o = e.target.closest('[data-open]');
   if (o){ openPath(o.dataset.open, o.dataset.path); return; }
   const c = e.target.closest('[data-copy]');
-  if (c){ copyText(c.dataset.copy).then(() => toast(R('toast_copied'))); }
+  if (c){ copyText(c.dataset.copy).then(() => toast(R('toast_copied'))); return; }
+  if (e.target.closest('[data-theme-toggle]')){ theme = theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem(TH_KEY, theme); } catch(err) {} mount(); return; }
+  const kh = e.target.closest('[data-kbhelp]');
+  if (kh){ kbHelp(kh.dataset.kbhelp); }
 });
 mount();
 </script>

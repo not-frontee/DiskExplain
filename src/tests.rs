@@ -56,7 +56,7 @@ fn scan_fixture() -> (TempDir, Value, u64) {
     let mut sc = Scanner::new(&kb, 5 * MB, None);
     assert!(sc.run(&t.s()));
     let total = sc.total;
-    let report = build_report(&sc, &kb, &t.s(), &profiles, 0.1, &langs(), "en", true);
+    let report = build_report(&sc, &kb, &t.s(), &profiles, 0.1, &langs(), "en");
     (t, report, total)
 }
 
@@ -391,6 +391,56 @@ fn hints_come_from_the_folders_own_name() {
 }
 
 #[test]
+fn common_files_is_not_a_program() {
+    let profiles = build_profiles();
+    let g = Guesser::with_programs(&profiles, vec![], "C:\\");
+    for pf in ["PROGRAMFILES", "PROGRAMFILES(X86)"] {
+        let p = format!("{}\\Common Files\\Avid\\Audio", profiles[0][pf]);
+        assert_eq!(g.context(&p), (Some("pf"), "Avid".to_string()), "{}", p);
+    }
+}
+
+#[test]
+fn audio_and_mod_manager_entries_match() {
+    let kb = kb();
+    let profiles = build_profiles();
+    let id = |p: String| {
+        let np = norm(&p);
+        let lname = np.rsplit('\\').next().unwrap().to_string();
+        kb.match_dir(&np, &lname, Path::new(&p), &|_| false, false).map(|i| kb.entries[i].id.clone())
+    };
+    let (pf, x86, pd, local) = (&profiles[0]["PROGRAMFILES"], &profiles[0]["PROGRAMFILES(X86)"], &profiles[0]["PROGRAMDATA"], &profiles[0]["LOCALAPPDATA"]);
+    assert_eq!(id(format!("{}\\Waves", x86)).as_deref(), Some("waves"));
+    assert_eq!(id(format!("{}\\Waves Audio", pd)).as_deref(), Some("waves"));
+    assert_eq!(id(format!("{}\\Common Files\\Avid", pf)).as_deref(), Some("audio_plugins"));
+    assert_eq!(id(format!("{}\\Plugin Alliance", pf)).as_deref(), Some("audio_plugins"));
+    assert_eq!(id(format!("{}\\NexusMods.App", local)).as_deref(), Some("nexusmods_app"));
+}
+
+#[test]
+fn history_offers_a_week_and_a_month_ago() {
+    let t = TempDir::new("baselines");
+    let dir = t.0.join("history");
+    let snap = |local: &str| snapshot(&json!({"root": "C:\\", "version": "2.1.0", "groups": []}), local);
+    for s in ["2026-11-01_100000", "2026-11-20_100000", "2026-11-30_100000", "2026-12-01_100000", "2026-12-02_090000"] {
+        save(&dir, "C:\\", &snap(s), s).unwrap();
+    }
+    let b = load_baselines(&dir, "C:\\", "2026-12-02_120000");
+    let got: Vec<(&str, &str)> = b.iter().map(|(id, v)| (*id, v["local"].as_str().unwrap())).collect();
+    assert_eq!(got, [("last", "2026-12-02_090000"), ("week", "2026-11-20_100000"), ("month", "2026-11-01_100000")]);
+    // the version of the earlier scan reaches the page
+    let c = compare(&json!({"groups": []}), &b[0].1);
+    assert_eq!(c["previous"]["version"], "2.1.0");
+    // only recent scans: no "week" or "month"
+    let t2 = TempDir::new("baselines2");
+    let dir2 = t2.0.join("history");
+    for s in ["2026-12-01_100000", "2026-12-02_090000"] {
+        save(&dir2, "C:\\", &snap(s), s).unwrap();
+    }
+    assert_eq!(load_baselines(&dir2, "C:\\", "2026-12-02_120000").len(), 1);
+}
+
+#[test]
 fn history_compares_with_the_previous_scan() {
     let t = TempDir::new("history");
     let dir = t.0.join("history");
@@ -427,8 +477,9 @@ fn history_compares_with_the_previous_scan() {
     for i in 0..KEEP + 5 {
         save(&dir, "C:\\", &snapshot(&second, "y"), &format!("2026-12-02_{:06}", i)).unwrap();
     }
+    // (plus one per older day: here 2026-12-01)
     let c_files = fs::read_dir(&dir).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with("c_")).count();
-    assert_eq!(c_files, KEEP);
+    assert_eq!(c_files, KEEP + 1);
     assert_eq!(load_previous(&dir, "C:\\").unwrap()["local"], "y");
     assert!(load_previous(&dir, "D:\\Games").is_some());
     // the page shows it: the data carries "previous", "prev" and "gone"
@@ -514,4 +565,32 @@ fn telegram_client_in_its_own_folder() {
     // the cache is no longer part of the unknown space of "for workers"
     let unknown = sc.items.iter().find(|i| i.kind == "unknown" && base_name(&i.path) == "for workers").map(|i| i.size).unwrap_or(0);
     assert!(unknown < 2 * MB, "unknown {}", unknown);
+}
+
+#[test]
+fn context_menu_command_and_report_extras() {
+    assert_eq!(menu_command("C:\\Tools\\DiskExplain.exe"), "\"C:\\Tools\\DiskExplain.exe\" \"%V\"");
+    // a dragged or right-clicked drive arrives as C:" (Windows turns \" into a quote)
+    assert_eq!(normalize_root("C:\""), "C:\\");
+    let (_t, r, _) = scan_fixture();
+    assert!(r["anon"].as_array().unwrap().iter().any(|p| p[1] == "%USERPROFILE%"));
+    assert_eq!(r["repo"], "https://github.com/not-frontee/DiskExplain");
+    assert!(parse_args(&["--no-guess".into()]).is_err()); // removed
+    let a = parse_args(&["--install-menu".into()]).unwrap();
+    assert!(a.install_menu && !a.uninstall_menu);
+}
+
+#[test]
+fn vs_code_entries_match() {
+    let kb = kb();
+    let profiles = build_profiles();
+    let appdata = profiles[0]["APPDATA"].clone();
+    let id = |p: String| {
+        let np = norm(&p);
+        let lname = np.rsplit('\\').next().unwrap().to_string();
+        kb.match_dir(&np, &lname, Path::new(&p), &|_| false, false).map(|i| kb.entries[i].id.clone())
+    };
+    assert_eq!(id(format!("{}\\Code\\User\\workspaceStorage", appdata)).as_deref(), Some("vscode_workspace"));
+    assert_eq!(id(format!("{}\\Code\\logs", appdata)).as_deref(), Some("vscode_logs"));
+    assert_eq!(id(format!("{}\\Code - Insiders\\Cache", appdata)).as_deref(), Some("vscode_insiders_cache"));
 }

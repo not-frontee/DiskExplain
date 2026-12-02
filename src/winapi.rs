@@ -29,6 +29,9 @@ extern "system" {
     fn RegEnumKeyExW(key: isize, index: u32, name: *mut u16, cch: *mut u32, reserved: *mut u32, class: *mut u16, cch_class: *mut u32, ft: *mut u64) -> i32;
     fn RegQueryValueExW(key: isize, name: *const u16, reserved: *mut u32, typ: *mut u32, data: *mut u8, cb: *mut u32) -> i32;
     fn RegCloseKey(key: isize) -> i32;
+    fn RegCreateKeyExW(key: isize, sub: *const u16, reserved: u32, class: *const u16, opts: u32, sam: u32, sa: *const c_void, out: *mut isize, disp: *mut u32) -> i32;
+    fn RegSetValueExW(key: isize, name: *const u16, reserved: u32, typ: u32, data: *const u8, cb: u32) -> i32;
+    fn RegDeleteTreeW(key: isize, sub: *const u16) -> i32;
 }
 #[link(name = "bcrypt")]
 extern "system" {
@@ -45,6 +48,8 @@ const STORAGE_DEVICE_SEEK_PENALTY_PROPERTY: u32 = 7;
 const HKEY_CURRENT_USER: isize = 0x8000_0001u32 as i32 as isize;
 const HKEY_LOCAL_MACHINE: isize = 0x8000_0002u32 as i32 as isize;
 const KEY_READ: u32 = 0x20019;
+const KEY_WRITE: u32 = 0x20006;
+const ERROR_FILE_NOT_FOUND: i32 = 2;
 const KEY_WOW64_64KEY: u32 = 0x100;
 const KEY_WOW64_32KEY: u32 = 0x200;
 const REG_SZ: u32 = 1;
@@ -261,6 +266,53 @@ pub(crate) fn read_installed_programs() -> Vec<(String, String, String)> {
         unsafe { RegCloseKey(root) };
     }
     res
+}
+
+// ───────────────────── right-click menu (current user) ─────────────────────
+
+const MENU_KEYS: [&str; 2] = ["Software\\Classes\\Directory\\shell\\DiskExplain", "Software\\Classes\\Drive\\shell\\DiskExplain"];
+
+/// Writes one REG_SZ value (name None = the key's default value) under HKEY_CURRENT_USER.
+fn reg_set(path: &str, name: Option<&str>, value: &str) -> Result<(), String> {
+    let (p, v) = (wide(path), wide(value));
+    let n = name.map(wide);
+    let mut k = 0isize;
+    unsafe {
+        let rc = RegCreateKeyExW(HKEY_CURRENT_USER, p.as_ptr(), 0, std::ptr::null(), 0, KEY_WRITE, std::ptr::null(), &mut k, std::ptr::null_mut());
+        if rc != 0 {
+            return Err(format!("{}: error {}", path, rc));
+        }
+        let rc = RegSetValueExW(k, n.as_ref().map(|x| x.as_ptr()).unwrap_or(std::ptr::null()), 0, REG_SZ, v.as_ptr() as *const u8, (v.len() * 2) as u32);
+        RegCloseKey(k);
+        if rc != 0 {
+            return Err(format!("{}: error {}", path, rc));
+        }
+    }
+    Ok(())
+}
+
+/// The command Explorer runs: the folder or drive is passed as %V.
+pub(crate) fn menu_command(exe: &str) -> String {
+    format!("\"{}\" \"%V\"", exe)
+}
+
+pub(crate) fn install_context_menu(exe: &str, label: &str) -> Result<(), String> {
+    for key in MENU_KEYS {
+        reg_set(key, None, label)?;
+        reg_set(key, Some("Icon"), exe)?;
+        reg_set(&format!("{}\\command", key), None, &menu_command(exe))?;
+    }
+    Ok(())
+}
+
+pub(crate) fn uninstall_context_menu() -> Result<(), String> {
+    for key in MENU_KEYS {
+        let rc = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, wide(key).as_ptr()) };
+        if rc != 0 && rc != ERROR_FILE_NOT_FOUND {
+            return Err(format!("{}: error {}", key, rc));
+        }
+    }
+    Ok(())
 }
 
 // ───────────────────────────── system ─────────────────────────────

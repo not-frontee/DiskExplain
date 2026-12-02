@@ -4,7 +4,7 @@ use super::*;
 
 /// The report data the HTML page and --json show.
 #[allow(clippy::too_many_arguments)] // all of it is needed and comes from different places
-pub(crate) fn build_report(sc: &Scanner, kb: &KnowledgeBase, root: &str, profiles: &[Profile], duration: f64, langs: &[Lang], lang: &str, guess: bool) -> Value {
+pub(crate) fn build_report(sc: &Scanner, kb: &KnowledgeBase, root: &str, profiles: &[Profile], duration: f64, langs: &[Lang], lang: &str) -> Value {
     let items: &[Item] = &sc.items;
     let mut excl: Vec<u64> = items.iter().map(|i| i.size).collect();
     let mut by_path: HashMap<String, usize> = HashMap::new();
@@ -25,7 +25,7 @@ pub(crate) fn build_report(sc: &Scanner, kb: &KnowledgeBase, root: &str, profile
         }
     }
     // the guesses walk every unknown folder again: do them in parallel, as the scan
-    let guesser = if guess { Some(Guesser::new(profiles, root)) } else { None };
+    let guesser = Some(Guesser::new(profiles, root));
     let mut facts: HashMap<&str, Facts> = HashMap::new();
     if let Some(gu) = &guesser {
         use rayon::prelude::*;
@@ -119,7 +119,20 @@ pub(crate) fn build_report(sc: &Scanner, kb: &KnowledgeBase, root: &str, profile
         "unaccounted": du.map(|(_, u, _)| u.saturating_sub(sc.total)).unwrap_or(0),
         "unknown_min": sc.unknown_min, "groups": out, "lang": lang, "fallback": FALLBACK_LANG, "base": kb.base_lang,
         "langs": Value::Object(langs.iter().map(|l| (l.code.clone(), l.for_report())).collect()),
+        // for "Help the knowledge base": the user's own folders become %VARIABLES% before anything
+        // leaves the PC, and where to send it
+        "anon": anon_vars(profiles), "repo": env!("CARGO_PKG_REPOSITORY"),
     })
+}
+
+/// [path, "%VAR%"] pairs, longest path first, to replace the start of a path with a variable.
+fn anon_vars(profiles: &[Profile]) -> Value {
+    let mut v: Vec<(String, String)> = ["LOCALAPPDATA", "APPDATA", "TEMP", "USERPROFILE", "PROGRAMDATA", "PROGRAMFILES(X86)", "PROGRAMFILES", "WINDIR"]
+        .iter()
+        .filter_map(|k| profiles.first()?.get(*k).map(|p| (p.clone(), format!("%{}%", k))))
+        .collect();
+    v.sort_by_key(|(p, _)| std::cmp::Reverse(p.len()));
+    json!(v.into_iter().map(|(p, k)| json!([p, k])).collect::<Vec<_>>())
 }
 
 pub(crate) fn render_html(report: &Value, token: &str) -> String {

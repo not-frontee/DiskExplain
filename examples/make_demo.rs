@@ -161,7 +161,9 @@ fn main() {
         "is_admin": false, "totals": totals, "other": (used - gb(9.0)).saturating_sub(classified),
         "unaccounted": gb(9.0), "unknown_min": gb(1.0), "groups": groups,
         "lang": "en", "fallback": FALLBACK, "base": base, "langs": report_langs,
-        "previous": {"created": "2026-11-18T12:00", "local": "2026-11-18 15:00", "scanned": prev_used - gb(9.0),
+        "repo": env!("CARGO_PKG_REPOSITORY"),
+        "anon": [[format!(r"{}\AppData\Local", u), "%LOCALAPPDATA%"], [format!(r"{}\AppData\Roaming", u), "%APPDATA%"], [u.to_string(), "%USERPROFILE%"], [r"C:\ProgramData".to_string(), "%PROGRAMDATA%".to_string()]],
+        "previous": {"version": env!("CARGO_PKG_VERSION"), "created": "2026-11-18T12:00", "local": "2026-11-18 15:00", "scanned": prev_used - gb(9.0),
                      "disk": {"total": total_disk, "used": prev_used, "free": total_disk - prev_used}, "totals": prev_totals},
         "gone": gone,
     });

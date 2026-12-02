@@ -99,7 +99,7 @@ fn check_kb(kb_text: Result<String, String>, kb_name: &str, langs: &[Lang], l: &
 fn usage(l: &Lang) -> String {
     let u = l.s("help", "usage");
     let pad = " ".repeat(u.chars().count() + 18);
-    format!("{}: DiskExplain.exe [root] [--lang LANG] [--kb KB] [--out OUT] [--json JSON] [--unknown-min-gb GB]\n{}[--threads N] [--no-open] [--no-server] [--no-guess] [--no-history] [-q] [--check-kb] [--version] [-h]", u, pad)
+    format!("{}: DiskExplain.exe [root] [--lang LANG] [--kb KB] [--out OUT] [--json JSON] [--unknown-min-gb GB]\n{}[--threads N] [--no-open] [--no-server] [--no-history] [--install-menu] [--uninstall-menu] [-q] [--check-kb] [--version] [-h]", u, pad)
 }
 
 fn print_help(l: &Lang) {
@@ -113,7 +113,7 @@ fn print_help(l: &Lang) {
     let rows = [
         ("-h, --help", h("help")), ("--lang LANG", h("lang")), ("--kb KB", h("kb")), ("--out OUT", h("out")),
         ("--json JSON", h("json")), ("--unknown-min-gb GB", h("unknown_min_gb")), ("--threads N", h("threads")), ("--no-open", h("no_open")),
-        ("--no-server", h("no_server")), ("--no-guess", h("no_guess")), ("--no-history", h("no_history")), ("-q, --quiet", h("quiet")),
+        ("--no-server", h("no_server")), ("--no-history", h("no_history")), ("--install-menu", h("install_menu")), ("--uninstall-menu", h("uninstall_menu")), ("-q, --quiet", h("quiet")),
         ("--check-kb", h("check_kb")), ("--version", h("version")),
     ];
     for (k, v) in rows {
@@ -165,7 +165,8 @@ struct Args {
     threads: Option<usize>,
     no_open: bool,
     no_server: bool,
-    no_guess: bool,
+    install_menu: bool,
+    uninstall_menu: bool,
     no_history: bool,
     quiet: bool,
     check_kb: bool,
@@ -193,7 +194,7 @@ impl ArgError {
 
 fn parse_args(args: &[String]) -> Result<Args, ArgError> {
     let mut a = Args { root: String::new(), lang: "auto".into(), kb: None, out: None, json: None, min_gb: 1.0, threads: None,
-        no_open: false, no_server: false, no_guess: false, no_history: false, quiet: false, check_kb: false, help: false, version: false };
+        no_open: false, no_server: false, install_menu: false, uninstall_menu: false, no_history: false, quiet: false, check_kb: false, help: false, version: false };
     let mut root_set = false;
     let mut i = 0;
     while i < args.len() {
@@ -230,7 +231,8 @@ fn parse_args(args: &[String]) -> Result<Args, ArgError> {
             }
             "--no-open" => a.no_open = true,
             "--no-server" => a.no_server = true,
-            "--no-guess" => a.no_guess = true,
+            "--install-menu" => a.install_menu = true,
+            "--uninstall-menu" => a.uninstall_menu = true,
             "--no-history" => a.no_history = true,
             "-q" | "--quiet" => a.quiet = true,
             "--check-kb" => a.check_kb = true,
@@ -293,6 +295,9 @@ fn run(argv: &[String]) -> i32 {
         println!("DiskExplain {}", VERSION);
         return 0;
     }
+    if args.install_menu || args.uninstall_menu {
+        return context_menu(args.install_menu, l);
+    }
     let (kb_text, kb_name) = kb_source(&args.kb, &exe_dir);
     if args.check_kb {
         return check_kb(kb_text, &kb_name, &langs, l);
@@ -330,10 +335,8 @@ fn run(argv: &[String]) -> i32 {
     }
     let dur = t0.elapsed().as_secs_f64();
     println!("{}", l.t("cli", "done", &[("sec", &format!("{:.0}", dur)), ("dirs", &group_digits(sc.n_dirs)), ("files", &group_digits(sc.n_files)), ("size", &l.size(sc.total))]));
-    if !args.no_guess {
-        println!("{}", l.s("cli", "analyzing"));
-    }
-    let mut report = build_report(&sc, &kb, &root, &profiles, dur, &langs, &lang, !args.no_guess);
+    println!("{}", l.s("cli", "analyzing"));
+    let mut report = build_report(&sc, &kb, &root, &profiles, dur, &langs, &lang);
     println!();
     for lv in ["safe", "caution", "danger", "unknown"] {
         println!("{}", l.t("cli", &format!("sum_{}", lv), &[("size", &l.size(report["totals"][lv].as_u64().unwrap_or(0)))]));
@@ -371,8 +374,16 @@ fn run(argv: &[String]) -> i32 {
 /// Adds "what changed since the last scan" to the report and remembers this scan.
 fn compare_with_history(report: &mut Value, root: &str, stamp: &str, l: &Lang) {
     let Some(dir) = history_dir() else { return };
-    if let Some(prev) = load_previous(&dir, root) {
-        attach(report, &prev);
+    let bases = load_baselines(&dir, root, stamp);
+    if let Some((_, prev)) = bases.first() {
+        attach(report, prev);
+        // the page can switch to "a week ago" / "a month ago"
+        let all: Vec<Value> = bases.iter().map(|(id, p)| {
+            let mut c = compare(report, p);
+            c["id"] = json!(id);
+            c
+        }).collect();
+        report["baselines"] = json!(all);
         if let Some(d) = used_delta(report) {
             let date = prev["local"].as_str().unwrap_or("?");
             println!("{}", l.t("cli", "since_last", &[("date", date), ("used", &l.size_delta(d))]));
@@ -409,6 +420,30 @@ fn save_page(page: &str, out: Option<&str>, root: &str, stamp: &str, exe_dir: &P
     }
     eprintln!("{}", l.s("cli", "save_failed"));
     None
+}
+
+/// "Scan with DiskExplain" in the right-click menu of folders and drives (current user only,
+/// no administrator rights), or its removal.
+fn context_menu(install: bool, l: &Lang) -> i32 {
+    let label = l.s("cli", "menu_label");
+    let result = if install {
+        match std::env::current_exe() {
+            Ok(exe) => install_context_menu(&exe.to_string_lossy(), &label),
+            Err(e) => Err(e.to_string()),
+        }
+    } else {
+        uninstall_context_menu()
+    };
+    match result {
+        Ok(()) => {
+            println!("{}", l.t("cli", if install { "menu_installed" } else { "menu_removed" }, &[("label", &label)]));
+            0
+        }
+        Err(e) => {
+            eprintln!("{}", l.t("cli", "menu_failed", &[("err", &e)]));
+            1
+        }
+    }
 }
 
 /// "Press Enter…" in the language chosen by `run`, for the pause after an error.

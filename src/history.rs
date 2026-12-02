@@ -6,8 +6,10 @@
 
 use super::*;
 
-/// How many summaries are kept per scanned folder.
+/// How many latest summaries are kept per scanned folder…
 pub(crate) const KEEP: usize = 30;
+/// …and, older than those, one per day for this many more days (for "a month ago").
+pub(crate) const KEEP_DAYS: usize = 90;
 
 pub(crate) fn history_dir() -> Option<PathBuf> {
     let base = std::env::var_os("LOCALAPPDATA")?;
@@ -37,7 +39,26 @@ pub(crate) fn snapshot(report: &Value, local_time: &str) -> Value {
         "root": report["root"], "created": report["created"], "local": local_time,
         "scanned": report["scanned"], "disk": report["disk"], "totals": report["totals"],
         "unknown_min": report["unknown_min"], "groups": groups,
+        // a newer version knows more folders: comparing with an older one is not quite fair
+        "version": report["version"],
     })
+}
+
+/// "2026-12-02_192810" from "c_…__2026-12-02_192810.json".
+fn stamp_of(p: &Path) -> Option<String> {
+    let n = p.file_stem()?.to_str()?;
+    Some(n.rsplit_once("__")?.1.to_string())
+}
+
+/// Day number of a "YYYY-MM-DD…" stamp (days since 1970-01-01).
+fn day_number(s: &str) -> Option<i64> {
+    let (y, m, d): (i64, i64, i64) = (s.get(0..4)?.parse().ok()?, s.get(5..7)?.parse().ok()?, s.get(8..10)?.parse().ok()?);
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    Some(era * 146097 + doe - 719468)
 }
 
 /// Saved summaries of `root`, oldest first.
@@ -56,12 +77,47 @@ fn saved(dir: &Path, root: &str) -> Vec<PathBuf> {
 }
 
 /// The latest saved summary of the same folder, if any.
+#[cfg(test)]
 pub(crate) fn load_previous(dir: &Path, root: &str) -> Option<Value> {
+    load_baselines(dir, root, "").into_iter().next().map(|(_, v)| v)
+}
+
+/// What this scan can be compared with: the last scan, the newest one at least a week old and
+/// the newest one at least a month old (each only if there is one and it differs from the
+/// previous choice). `now` is the current local stamp ("YYYY-MM-DD_HHMMSS").
+pub(crate) fn load_baselines(dir: &Path, root: &str, now: &str) -> Vec<(&'static str, Value)> {
     let want = norm(root);
-    saved(dir, root).iter().rev().find_map(|p| {
+    let today = day_number(now);
+    let read = |p: &PathBuf| -> Option<Value> {
         let v: Value = serde_json::from_str(&fs::read_to_string(p).ok()?).ok()?;
         (norm(v["root"].as_str()?) == want).then_some(v)
-    })
+    };
+    let files: Vec<PathBuf> = saved(dir, root).into_iter().rev().collect(); // newest first
+    let mut out = vec![];
+    let mut last_age = -1i64;
+    let mut from = 0;
+    for (id, min_age) in [("last", 0i64), ("week", 7), ("month", 30)] {
+        if min_age > 0 && last_age >= min_age {
+            continue; // the previous choice is already that old
+        }
+        for (i, p) in files.iter().enumerate().skip(from) {
+            let age = match (today, stamp_of(p).as_deref().and_then(day_number)) {
+                (Some(t), Some(d)) => t - d,
+                _ if min_age == 0 => 0,
+                _ => continue,
+            };
+            if age < min_age {
+                continue;
+            }
+            if let Some(v) = read(p) {
+                out.push((id, v));
+                last_age = age;
+                from = i + 1;
+                break;
+            }
+        }
+    }
+    out
 }
 
 /// Saves this scan's summary and keeps only the last KEEP of this folder.
@@ -72,8 +128,18 @@ pub(crate) fn save(dir: &Path, root: &str, snap: &Value, stamp: &str) -> std::io
     fs::write(&path, snap.to_string())?;
     let all = saved(dir, root);
     if all.len() > KEEP {
-        for old in &all[..all.len() - KEEP] {
-            let _ = fs::remove_file(old);
+        // older than the last KEEP: one per day (the day's last scan), for "a month ago"
+        let (old, recent) = all.split_at(all.len() - KEEP);
+        let day = |p: &PathBuf| stamp_of(p).and_then(|s| s.get(..10).map(str::to_string));
+        let mut days: HashSet<String> = recent.iter().filter_map(day).collect();
+        let mut kept = 0;
+        for p in old.iter().rev() {
+            match day(p) {
+                Some(d) if kept < KEEP_DAYS && days.insert(d.clone()) => kept += 1,
+                _ => {
+                    let _ = fs::remove_file(p);
+                }
+            }
         }
     }
     Ok(())
@@ -86,22 +152,38 @@ pub(crate) fn save(dir: &Path, root: &str, snap: &Value, stamp: &str) -> std::io
 /// both scans used the same threshold; otherwise they get no "prev" at all (the report shows no
 /// change for them). An unknown folder that still exists but fell below the threshold is not "gone".
 pub(crate) fn attach(report: &mut Value, prev: &Value) {
+    let c = compare(report, prev);
+    if let Some(groups) = report["groups"].as_array_mut() {
+        for g in groups.iter_mut() {
+            let key = g["key"].as_str().unwrap_or("").to_string();
+            match c["prev"].get(&key) {
+                Some(v) => g["prev"] = v.clone(),
+                None => {
+                    if let Some(o) = g.as_object_mut() {
+                        o.remove("prev");
+                    }
+                }
+            }
+        }
+    }
+    report["gone"] = c["gone"].clone();
+    report["previous"] = c["previous"].clone();
+}
+
+/// The comparison with `prev` without changing the report: {"prev": {group key: size then or
+/// null}, "gone": [...], "previous": {...}}. The page switches between several of these.
+pub(crate) fn compare(report: &Value, prev: &Value) -> Value {
     let pg = prev["groups"].as_object().cloned().unwrap_or_default();
     let same_threshold = !prev["unknown_min"].is_null() && prev["unknown_min"] == report["unknown_min"];
     let unknown_path = |key: &str| key.strip_prefix("unknown:").map(|p| p.to_string());
     let mut seen: HashSet<String> = HashSet::new();
-    if let Some(groups) = report["groups"].as_array_mut() {
-        for g in groups.iter_mut() {
-            let key = g["key"].as_str().unwrap_or("").to_string();
-            if unknown_path(&key).is_some() && !same_threshold {
-                if let Some(o) = g.as_object_mut() {
-                    o.remove("prev");
-                }
-            } else {
-                g["prev"] = pg.get(&key).map(|p| p["size"].clone()).unwrap_or(Value::Null);
-            }
-            seen.insert(key);
+    let mut prevs = Map::new();
+    for g in report["groups"].as_array().into_iter().flatten() {
+        let key = g["key"].as_str().unwrap_or("").to_string();
+        if unknown_path(&key).is_none() || same_threshold {
+            prevs.insert(key.clone(), pg.get(&key).map(|p| p["size"].clone()).unwrap_or(Value::Null));
         }
+        seen.insert(key);
     }
     let really_gone = |k: &str| match unknown_path(k) {
         Some(path) => same_threshold && !Path::new(&path).exists(),
@@ -113,11 +195,13 @@ pub(crate) fn attach(report: &mut Value, prev: &Value) {
         .map(|(k, p)| json!({"key": k, "title": p["title"], "level": p["level"], "size": p["size"]}))
         .collect();
     gone.sort_by_key(|g| std::cmp::Reverse(g["size"].as_u64().unwrap_or(0)));
-    report["gone"] = json!(gone);
-    report["previous"] = json!({
-        "created": prev["created"], "local": prev["local"], "scanned": prev["scanned"],
-        "disk": prev["disk"], "totals": prev["totals"],
-    });
+    json!({
+        "prev": prevs, "gone": gone,
+        "previous": {
+            "created": prev["created"], "local": prev["local"], "scanned": prev["scanned"],
+            "disk": prev["disk"], "totals": prev["totals"], "version": prev["version"],
+        },
+    })
 }
 
 /// Change of used space since `prev` (disk usage for a whole drive, scanned size otherwise).

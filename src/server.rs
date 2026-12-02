@@ -30,12 +30,26 @@ pub(crate) fn serve(report: &Value, open_map: Vec<(String, bool)>, open_browser:
     if open_browser {
         shell_open(&url);
     }
-    for stream in srv.incoming() {
-        let Ok(stream) = stream else {
-            // accept() failed (out of resources and the like): wait a little instead of spinning
-            std::thread::sleep(std::time::Duration::from_millis(200));
-            continue;
+    // The window need not stay open forever: after IDLE without a request the server stops and
+    // says so; the report's "Open in Explorer" buttons then copy the path instead.
+    const IDLE: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+    let _ = srv.set_nonblocking(true);
+    let mut last = Instant::now();
+    loop {
+        let stream = match srv.accept() {
+            Ok((s, _)) => s,
+            Err(_) => {
+                if last.elapsed() >= IDLE {
+                    println!("{}", l.t("cli", "server_idle", &[("min", &(IDLE.as_secs() / 60).to_string())]));
+                    return 0;
+                }
+                // nothing yet (or accept() failed): wait a little instead of spinning
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                continue;
+            }
         };
+        last = Instant::now();
+        let _ = stream.set_nonblocking(false);
         let (page, open_map, token) = (page.clone(), open_map.clone(), token.clone());
         std::thread::spawn(move || {
             let mut s = stream;
@@ -73,7 +87,6 @@ pub(crate) fn serve(report: &Value, open_map: Vec<(String, bool)>, open_browser:
             let _ = s.flush();
         });
     }
-    0
 }
 
 /// One HTTP request → (status, content type, body). `act` = false only reports what would be opened (tests).

@@ -150,6 +150,9 @@ impl Guesser {
         add(cur.get("PROGRAMFILES"), "", "pf");
         add(cur.get("PROGRAMFILES(X86)"), "", "pf");
         add(cur.get("PROGRAMW6432"), "", "pf");
+        // Common Files is shared by many programs: "…\Common Files\Avid" is Avid's, not "Common Files"
+        add(cur.get("PROGRAMFILES"), "\\Common Files", "pf");
+        add(cur.get("PROGRAMFILES(X86)"), "\\Common Files", "pf");
         add(cur.get("LOCALAPPDATA"), "\\Programs", "localprog");
         add(cur.get("LOCALAPPDATA"), "\\Packages", "packages");
         add(cur.get("LOCALAPPDATA"), "", "local");

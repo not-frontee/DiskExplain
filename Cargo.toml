@@ -1,6 +1,6 @@
 [package]
 name = "diskexplain"
-version = "2.1.2"
+version = "2.2.0"
 edition = "2021"
 description = "Windows disk analyzer that explains what your folders are and whether it is safe to delete them"
 license = "MIT"
