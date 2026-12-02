@@ -1,13 +1,13 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
 PackageIdentifier: not-frontee.DiskExplain
-PackageVersion: 2.2.1
+PackageVersion: 2.3.0
 InstallerType: portable
 Commands:
 - diskexplain
 ReleaseDate: 2026-12-03
 Installers:
 - Architecture: x64
-  InstallerUrl: https://github.com/not-frontee/DiskExplain/releases/download/v2.2.1/DiskExplain.exe
-  InstallerSha256: 079F93CA037835E59204B5F32320F5590B43A68DC29BFDE468F412AAF6E1DAE4
+  InstallerUrl: https://github.com/not-frontee/DiskExplain/releases/download/v2.3.0/DiskExplain.exe
+  InstallerSha256: 8405A4BC879F2773678E77AED742BA8BD1EFFFCBC88EBB809B75B8A4A8A8C255
 ManifestType: installer
 ManifestVersion: 1.6.0
