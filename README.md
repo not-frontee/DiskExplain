@@ -6,9 +6,11 @@
 
 WizTree and WinDirStat show *how much* space folders take. DiskExplain tells you *what they are* and *the right way* to clean them up. It **never deletes anything**: it only reads sizes and explains.
 
+![DiskExplain scanning a drive](docs/demo.gif)
+
 ![DiskExplain report](docs/screenshot.png)
 
-<sub>Screenshot made with fictional data. To try a demo report, download [`docs/demo_report.html`](docs/demo_report.html) and open it in your browser.</sub>
+<sub>The animation and the screenshot are made with fictional data. To try a demo report, download [`docs/demo_report.html`](docs/demo_report.html) and open it in your browser.</sub>
 
 ## Features
 

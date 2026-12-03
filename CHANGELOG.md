@@ -2,11 +2,14 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/), versions: [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 2.3.2 — 2026-12-03
 
 ### Fixed
 - Progress goes down the window one line per update, each line fitted to the window width (a long path
   is shortened from the left). Before, a window narrower than 130 characters got broken, wrapped lines.
+
+### Changed
+- README: an animation of the scan and a shorter screenshot of the report (English and Russian).
 
 ## 2.3.1 — 2026-12-03
 
