@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/), versions: [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 2.3.1 — 2026-12-03
 
 ### Added
 - Knowledge base: 93 more folders (477 in all): VR (VRChat cache, Meta Quest Link, SteamVR), game mods and
