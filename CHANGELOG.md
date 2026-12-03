@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/), versions: [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+- The progress line no longer fills the window with copies of itself when the console is narrower
+  than 130 characters: it now fits the window width, a long path is shortened from the left.
+
 ## 2.3.1 — 2026-12-03
 
 ### Added

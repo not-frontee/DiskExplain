@@ -19,6 +19,18 @@ extern "system" {
     fn CloseHandle(h: isize) -> i32;
     fn GetLocalTime(t: *mut SystemTime16);
     fn GetConsoleProcessList(list: *mut u32, count: u32) -> u32;
+    fn GetStdHandle(which: u32) -> isize;
+    fn GetConsoleScreenBufferInfo(h: isize, info: *mut ConsoleInfo) -> i32;
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct ConsoleInfo {
+    size: [i16; 2],
+    cursor: [i16; 2],
+    attributes: u16,
+    window: [i16; 4], // left, top, right, bottom
+    max_window: [i16; 2],
 }
 #[link(name = "shell32")]
 extern "system" {
@@ -393,6 +405,15 @@ pub(crate) fn local_stamp() -> String {
 
 /// true when this process owns its console window, i.e. it was started by a double-click
 /// (or drag and drop) and the window would vanish as soon as the program exits.
+/// Width of the console window in characters (None when the output is not a console).
+pub(crate) fn console_width() -> Option<usize> {
+    const STD_ERROR_HANDLE: u32 = -12i32 as u32;
+    let mut info = ConsoleInfo::default();
+    let ok = unsafe { GetConsoleScreenBufferInfo(GetStdHandle(STD_ERROR_HANDLE), &mut info) };
+    let w = info.window[2] as i32 - info.window[0] as i32 + 1;
+    (ok != 0 && w > 0).then_some(w as usize)
+}
+
 pub(crate) fn own_console() -> bool {
     let mut ids = [0u32; 4];
     unsafe { GetConsoleProcessList(ids.as_mut_ptr(), ids.len() as u32) == 1 }

@@ -617,3 +617,15 @@ fn several_drives() {
     assert_eq!(all["version"], "x");
     assert!(render_html(&all, "").contains("\"drives\""));
 }
+
+#[test]
+fn progress_line_fits_the_window() {
+    let t = "  folders: 1  files: 2  → \u{1}";
+    let line = progress_line(t, "C:\\Users\\you\\AppData\\Local\\Google\\Chrome\\User Data", 40);
+    assert_eq!(line.chars().count(), 40);
+    assert!(line.contains("…") && line.trim_end().ends_with("User Data"), "{}", line);
+    let short = progress_line(t, "C:\\Games", 60);
+    assert_eq!(short.chars().count(), 60);
+    assert!(short.contains("→ C:\\Games"));
+    assert_eq!(progress_line(t, "C:\\x", 10).chars().count(), 10); // narrower than the text itself
+}

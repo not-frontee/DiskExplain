@@ -172,7 +172,7 @@ impl<'a> Scanner<'a> {
             }
         }
         if self.progress.is_some() {
-            eprint!("\r{:<130}\r", "");
+            eprint!("\r{:<w$}\r", "", w = progress_width());
         }
         true
     }
@@ -210,11 +210,32 @@ impl Item {
 }
 
 pub(crate) fn print_progress(l: &Lang, dirs: u64, files: u64, path: &str) {
-    let p: String = if path.chars().count() > 70 { format!("…{}", path.chars().rev().take(69).collect::<Vec<_>>().into_iter().rev().collect::<String>()) } else { path.to_string() };
-    let line = l.t("cli", "progress", &[("dirs", &group_digits(dirs)), ("files", &group_digits(files)), ("path", &p)]);
-    let line: String = line.chars().take(128).collect();
-    eprint!("\r{:<130}", line);
+    let line = l.t("cli", "progress", &[("dirs", &group_digits(dirs)), ("files", &group_digits(files)), ("path", "\u{1}")]);
+    eprint!("\r{}", progress_line(&line, path, progress_width()));
     let _ = std::io::stderr().flush();
+}
+
+/// Characters the progress line may take: one less than the console width, so it never wraps
+/// (a wrapped line is not overwritten by "\r" and the window fills with copies of it).
+pub(crate) fn progress_width() -> usize {
+    console_width().unwrap_or(80).clamp(20, 400) - 1
+}
+
+/// The progress line (`template` with \u{1} where the path goes) fitted into exactly `width`
+/// characters: a long path is shortened from the left ("…\Google\Chrome"), the rest padded.
+pub(crate) fn progress_line(template: &str, path: &str, width: usize) -> String {
+    let fixed = template.chars().count().saturating_sub(1);
+    let room = width.saturating_sub(fixed);
+    let n = path.chars().count();
+    let p: String = if n <= room {
+        path.to_string()
+    } else if room > 1 {
+        format!("…{}", path.chars().skip(n - (room - 1)).collect::<String>())
+    } else {
+        String::new()
+    };
+    let line: String = template.replace('\u{1}', &p).chars().take(width).collect();
+    format!("{:<w$}", line, w = width)
 }
 
 /// What a finished folder adds to the report (shared by both scanners).
@@ -436,7 +457,7 @@ impl<'a> Scanner<'a> {
         };
         let (sub, opened) = pool.install(|| ps.visit(root.to_string(), 0, &[], false, false));
         if self.progress.is_some() {
-            eprint!("\r{:<130}\r", "");
+            eprint!("\r{:<w$}\r", "", w = progress_width());
         }
         let Some(o) = opened else { return false };
         self.items = sub.items;
