@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/), versions: [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+- Knowledge base: 93 more folders (477 in all): VR (VRChat cache, Meta Quest Link, SteamVR), game mods and
+  launchers (BeamNG, Assetto Corsa, ETS2/ATS, Paradox, Mod Organizer 2, r2modman, The Sims 4, Star Citizen,
+  Black Desert, MY.GAMES, 4game, Amazon Games, Heroic, Playnite…), CS2 and Dota 2 replays, Wallpaper Engine,
+  AI tools (Pinokio, Text Generation WebUI, Whisper, Topaz), engineering and dev tools (ESP-IDF, STM32, Keil,
+  Vivado, Quartus, Arduino/PlatformIO, Podman, Rancher Desktop, Haskell, Julia…), 3D and design apps (Daz 3D,
+  Megascans, Maxon, Houdini, ArchiCAD, Twinmotion/Lumion…), Garmin Express updates, Netflix downloads,
+  backup apps, driver packs and more.
+
+### Changed
+- "Where to start" shows the 5 biggest items; up to 10 more are under "Show more".
+
 ## 2.3.0 — 2026-12-03
 
 ### Added

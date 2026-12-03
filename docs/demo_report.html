@@ -323,11 +323,14 @@ function header(){
 }
 
 function startBlock(){
-  const top = D.groups.filter(g => g.level==='safe' && !g.inaccessible).sort((a,b) => b.excl-a.excl).slice(0,6).filter(g => g.excl >= 50*MB);
+  const top = D.groups.filter(g => g.level==='safe' && !g.inaccessible).sort((a,b) => b.excl-a.excl).slice(0,15).filter(g => g.excl >= 50*MB);
   if (!top.length) return '';
-  // one line per item; the instructions open on click (they are also in each card below)
+  // the 5 biggest, the rest on click; one line per item, the instructions open on click (they are also in each card below)
+  const SHOWN = 5, rest = top.slice(SHOWN);
+  const li = g => `<li><details><summary><b>${fmt(g.excl)}</b> — ${esc(titleOf(g))}</summary><div class="how">${esc(tx(g.how))}</div></details></li>`;
   return `<section class="block start"><h2>${R('start_title')}</h2><div class="extra tip">${R('start_tip')}</div><ol>${
-    top.map(g => `<li><details><summary><b>${fmt(g.excl)}</b> — ${esc(titleOf(g))}</summary><div class="how">${esc(tx(g.how))}</div></details></li>`).join('')}</ol></section>`;
+    top.slice(0, SHOWN).map(li).join('')}</ol>${rest.length ?
+      `<details class="more"><summary>${esc(R('show_more',{n:rest.length}))}</summary><ol start="${SHOWN + 1}">${rest.map(li).join('')}</ol></details>` : ''}</section>`;
 }
 
 function sinceBlock(){

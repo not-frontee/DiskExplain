@@ -13,7 +13,7 @@ WizTree and WinDirStat show *how much* space folders take. DiskExplain tells you
 ## Features
 
 - 🔍 **Fast scan**: about 1 million files in ~10 seconds on an SSD, using several threads (the first scan after a restart takes longer, while Windows reads the disk).
-- 📚 **380+ known folders**: Windows, browsers, games and launchers, GPU caches, messengers, dev tools (`node_modules`, `.venv`, npm/pip/Gradle caches…) and more.
+- 📚 **470+ known folders**: Windows, browsers, games and launchers, GPU caches, messengers, dev tools (`node_modules`, `.venv`, npm/pip/Gradle caches…) and more.
 - 🚦 **A clear label for every folder**: 🟢 safe to delete · 🟡 has consequences · 🔴 do not delete · ❔ unknown (with a guess of what it is).
 - 📊 **HTML report** that opens automatically: "you can safely free up ~XX GB", filters, search, "Open in Explorer", light and dark theme.
 - 💽 **All drives at once**: with several drives the program asks which to scan and shows one report with a drive switcher.
