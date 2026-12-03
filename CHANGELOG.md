@@ -5,8 +5,8 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 ## Unreleased
 
 ### Fixed
-- The progress line no longer fills the window with copies of itself when the console is narrower
-  than 130 characters: it now fits the window width, a long path is shortened from the left.
+- Progress goes down the window one line per update, each line fitted to the window width (a long path
+  is shortened from the left). Before, a window narrower than 130 characters got broken, wrapped lines.
 
 ## 2.3.1 — 2026-12-03
 

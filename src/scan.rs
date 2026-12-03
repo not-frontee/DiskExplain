@@ -172,7 +172,7 @@ impl<'a> Scanner<'a> {
             }
         }
         if self.progress.is_some() {
-            eprint!("\r{:<w$}\r", "", w = progress_width());
+            eprintln!();
         }
         true
     }
@@ -211,12 +211,13 @@ impl Item {
 
 pub(crate) fn print_progress(l: &Lang, dirs: u64, files: u64, path: &str) {
     let line = l.t("cli", "progress", &[("dirs", &group_digits(dirs)), ("files", &group_digits(files)), ("path", "\u{1}")]);
-    eprint!("\r{}", progress_line(&line, path, progress_width()));
+    // one line per update, going down the window (a short log of where the scan is)
+    eprintln!("{}", progress_line(&line, path, progress_width()).trim_end());
     let _ = std::io::stderr().flush();
 }
 
-/// Characters the progress line may take: one less than the console width, so it never wraps
-/// (a wrapped line is not overwritten by "\r" and the window fills with copies of it).
+/// Characters a progress line may take: one less than the console width, so it never wraps
+/// and the lines going down the window stay one per update.
 pub(crate) fn progress_width() -> usize {
     console_width().unwrap_or(80).clamp(20, 400) - 1
 }
@@ -457,7 +458,7 @@ impl<'a> Scanner<'a> {
         };
         let (sub, opened) = pool.install(|| ps.visit(root.to_string(), 0, &[], false, false));
         if self.progress.is_some() {
-            eprint!("\r{:<w$}\r", "", w = progress_width());
+            eprintln!();
         }
         let Some(o) = opened else { return false };
         self.items = sub.items;
