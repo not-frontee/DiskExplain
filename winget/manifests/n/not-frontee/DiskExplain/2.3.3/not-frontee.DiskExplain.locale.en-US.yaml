@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
 PackageIdentifier: not-frontee.DiskExplain
-PackageVersion: 2.3.2
+PackageVersion: 2.3.3
 PackageLocale: en-US
 Publisher: not-frontee
 PublisherUrl: https://github.com/not-frontee
@@ -20,6 +20,6 @@ Tags:
 - disk-usage
 - cleanup
 - storage
-ReleaseNotesUrl: https://github.com/not-frontee/DiskExplain/releases/tag/v2.3.2
+ReleaseNotesUrl: https://github.com/not-frontee/DiskExplain/releases/tag/v2.3.3
 ManifestType: defaultLocale
 ManifestVersion: 1.6.0
