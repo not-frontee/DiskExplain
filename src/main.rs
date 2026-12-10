@@ -373,7 +373,8 @@ fn run(argv: &[String]) -> i32 {
 /// Which folders or drives to scan: the one given; all local drives with --all; on a double-click
 /// with several drives the user is asked; otherwise the system drive.
 fn choose_roots(args: &Args, l: &Lang) -> Option<Vec<String>> {
-    if !args.root.is_empty() && !args.all {
+    // a folder or drive given explicitly wins over --all
+    if !args.root.is_empty() {
         let root = normalize_root(&args.root);
         let rp = Path::new(&root);
         if !rp.is_dir() {

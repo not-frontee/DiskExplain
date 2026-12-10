@@ -243,7 +243,9 @@ function anonAll(s){
 function unknownGroups(){ return D.groups.filter(g => g.kind === 'unknown'); }
 function unknownText(){
   const gs = unknownGroups(), nl = '\r\n';
-  const lines = [R('unk_head', {v: D.version, n: gs.length, root: D.root, date: when(D.created)}), ''];
+  // "All drives" has no single root: name the drives ("C:\, D:\")
+  const root = D.root === '*' && DRIVES ? DRIVES.order.filter(k => k !== 'all').join(', ') : D.root;
+  const lines = [R('unk_head', {v: D.version, n: gs.length, root, date: when(D.created)}), ''];
   gs.forEach((g, i) => {
     g.members.forEach((m, j) => lines.push((j ? '   ' : (i + 1) + '. ') + anonPath(m.path) + ' — ' + fmt(m.size)));
     const guess = tx(g.guess);
@@ -463,7 +465,9 @@ function mount(){
 }
 
 function pageTitle(){ return cur === 'all' ? R('title_all') : R('title',{root:D.root}); }
-function switchDrive(k){ if (!DRIVES || !DRIVES.data[k]) return; cur = k; D = DRIVES.data[k]; P = D.previous || null; base = 0; mount(); }
+// switching drives starts again from "the last scan" (a drive left on "a week ago" would keep its old numbers)
+function switchDrive(k){ if (!DRIVES || !DRIVES.data[k]) return; cur = k; D = DRIVES.data[k]; P = D.previous || null; base = 0;
+  if (D.baselines && D.baselines.length) useBaseline(0); mount(); }
 document.addEventListener('click', e => {
   const dv = e.target.closest('[data-drive]'); if (dv){ switchDrive(dv.dataset.drive); return; }
   const lb = e.target.closest('[data-lang]');

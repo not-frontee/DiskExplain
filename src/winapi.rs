@@ -23,6 +23,46 @@ extern "system" {
     fn GetConsoleScreenBufferInfo(h: isize, info: *mut ConsoleInfo) -> i32;
 }
 
+#[link(name = "ole32")]
+extern "system" {
+    fn CoTaskMemFree(p: *mut c_void);
+}
+
+#[repr(C)]
+struct Guid(u32, u16, u16, [u8; 8]);
+
+/// The user's folders that OneDrive (or the user) can move away from %USERPROFILE%:
+/// (variable name, folder name under %USERPROFILE%, known-folder id).
+const KNOWN_FOLDERS: [(&str, &str, Guid); 6] = [
+    ("DOCUMENTS", "Documents", Guid(0xFDD39AD0, 0x238F, 0x46AF, [0xAD, 0xB4, 0x6C, 0x85, 0x48, 0x03, 0x69, 0xC7])),
+    ("VIDEOS", "Videos", Guid(0x18989B1D, 0x99B5, 0x455B, [0x84, 0x1C, 0xAB, 0x7C, 0x74, 0xE4, 0xDD, 0xFC])),
+    ("PICTURES", "Pictures", Guid(0x33E28130, 0x4E1E, 0x4676, [0x83, 0x5A, 0x98, 0x39, 0x5C, 0x3B, 0xC3, 0xBB])),
+    ("MUSIC", "Music", Guid(0x4BD8D571, 0x6D19, 0x48D3, [0xBE, 0x97, 0x42, 0x22, 0x20, 0x08, 0x0E, 0x43])),
+    ("DOWNLOADS", "Downloads", Guid(0x374DE290, 0x123F, 0x4565, [0x91, 0x64, 0x39, 0xC4, 0x92, 0x5E, 0x46, 0x7B])),
+    ("DESKTOP", "Desktop", Guid(0xB4BFCC3A, 0xDB2C, 0x424C, [0xB0, 0x29, 0x7F, 0xE9, 0x9A, 0x87, 0xC6, 0x41])),
+];
+
+/// Where Windows really keeps the current user's Documents, Videos… (variable name, folder name, path).
+pub(crate) fn known_folders() -> Vec<(&'static str, &'static str, String)> {
+    let mut out = vec![];
+    for (var, name, id) in &KNOWN_FOLDERS {
+        let mut p: *mut u16 = std::ptr::null_mut();
+        let hr = unsafe { SHGetKnownFolderPath(id, 0, 0, &mut p) };
+        if hr == 0 && !p.is_null() {
+            let mut n = 0;
+            while unsafe { *p.add(n) } != 0 {
+                n += 1;
+            }
+            let s = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n) });
+            out.push((*var, *name, s));
+        }
+        if !p.is_null() {
+            unsafe { CoTaskMemFree(p as *mut c_void) };
+        }
+    }
+    out
+}
+
 #[repr(C)]
 #[derive(Default)]
 struct ConsoleInfo {
@@ -34,6 +74,7 @@ struct ConsoleInfo {
 }
 #[link(name = "shell32")]
 extern "system" {
+    fn SHGetKnownFolderPath(id: *const Guid, flags: u32, token: isize, path: *mut *mut u16) -> i32;
     fn IsUserAnAdmin() -> i32;
     fn ShellExecuteW(hwnd: isize, op: *const u16, file: *const u16, params: *const u16, dir: *const u16, show: i32) -> isize;
 }

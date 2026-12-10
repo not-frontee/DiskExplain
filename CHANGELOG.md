@@ -2,6 +2,24 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/), versions: [Semantic Versioning](https://semver.org/).
 
+## 2.3.3 — 2026-12-10
+
+### Added
+- The exe has version info, an icon and a manifest: Properties → Details shows the name, version, author and
+  license, and Explorer and Task Manager show the DiskExplain icon.
+- Documents, Videos, Pictures, Music, Downloads and Desktop moved by OneDrive (or by hand) are found where
+  Windows really keeps them, so the folders of games and programs inside them are recognized there too.
+- Knowledge base: 9 more entries (486 in all): crypto wallets, browser wallet extensions, Ledger Live /
+  Trezor Suite, full node blockchains and crypto apps; Adobe shared components; a Git repository made over
+  the whole user folder by mistake; driver packs from the PC maker; VS Code and HoYoPlay installed in a
+  folder of their own.
+
+### Fixed
+- "Copy unknown folders" for a scan of several drives names the drives instead of "*".
+- Switching drives in a report of several drives resets the comparison with an earlier scan to that drive's.
+- An explicit folder or drive wins over `--all`.
+- Knowledge base: duplicate and wrong paths removed, VK Play and MY.GAMES merged, Xfer Serum presets added.
+
 ## 2.3.2 — 2026-12-03
 
 ### Fixed

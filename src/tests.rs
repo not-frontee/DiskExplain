@@ -629,3 +629,24 @@ fn progress_line_fits_the_window() {
     assert!(short.contains("→ C:\\Games"));
     assert_eq!(progress_line(t, "C:\\x", 10).chars().count(), 10); // narrower than the text itself
 }
+
+#[test]
+fn documents_moved_to_onedrive() {
+    let mut p = Profile::new();
+    p.insert("USERPROFILE".into(), "C:\\Users\\A".into());
+    p.insert("DOCUMENTS".into(), "C:\\Users\\A\\OneDrive\\Документы".into());
+    let got = expand_all("%USERPROFILE%/Documents/Electronic Arts/The Sims 4", &[p.clone()]);
+    assert_eq!(got.len(), 2, "{:?}", got);
+    assert!(got[0].starts_with("C:\\Users\\A/Documents") || got[0].starts_with("C:\\Users\\A\\Documents"), "{:?}", got);
+    assert!(got[1].contains("OneDrive"), "{:?}", got);
+    // not moved: only one path
+    p.insert("DOCUMENTS".into(), "C:\\Users\\A\\Documents".into());
+    let got = expand_all("%USERPROFILE%/Documents/Rockstar Games", &[p.clone()]);
+    assert_eq!(got.len(), 1, "{:?}", got);
+    // other users have no known folders: their own Documents only
+    let mut other = Profile::new();
+    other.insert("USERPROFILE".into(), "C:\\Users\\B".into());
+    assert_eq!(expand_all("%USERPROFILE%/Videos/x", &[other]).len(), 1);
+    // a folder that only starts like Documents is not touched
+    assert_eq!(expand_all("%USERPROFILE%/DocumentsOld", &[p]).len(), 1);
+}

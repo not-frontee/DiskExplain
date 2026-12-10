@@ -45,6 +45,10 @@ pub(crate) fn build_profiles() -> Vec<Profile> {
             cur.insert(k.into(), real_path(v));
         }
     }
+    // Documents, Videos… may live elsewhere (OneDrive moves them): %DOCUMENTS% and so on
+    for (var, _, path) in known_folders() {
+        cur.insert(var.into(), real_path(&path));
+    }
     let cur_home = norm(cur.get("USERPROFILE").map(|s| s.as_str()).unwrap_or(""));
     let mut profiles = vec![cur];
     if let Ok(rd) = fs::read_dir(format!("{}\\Users", sysd)) {
@@ -70,7 +74,33 @@ pub(crate) fn build_profiles() -> Vec<Profile> {
     profiles
 }
 
+/// "%USERPROFILE%/Documents/X" is also looked for in the real Documents folder when Windows keeps
+/// it elsewhere (OneDrive): the same for Videos, Pictures, Music, Downloads and Desktop.
+const MOVABLE: [(&str, &str); 6] = [("Documents", "DOCUMENTS"), ("Videos", "VIDEOS"), ("Pictures", "PICTURES"),
+    ("Music", "MUSIC"), ("Downloads", "DOWNLOADS"), ("Desktop", "DESKTOP")];
+
 pub(crate) fn expand_all(raw: &str, profiles: &[Profile]) -> Vec<String> {
+    let mut out = expand_one(raw, profiles);
+    let lower = raw.to_lowercase().replace('\\', "/");
+    for (name, var) in MOVABLE {
+        let prefix = format!("%userprofile%/{}", name.to_lowercase());
+        if lower == prefix || lower.starts_with(&format!("{}/", prefix)) {
+            let alt = format!("%{}%{}", var, &raw[prefix.len()..]);
+            for s in expand_one(&alt, profiles) {
+                if !out.iter().any(|o| same_path(o, &s)) {
+                    out.push(s);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn same_path(a: &str, b: &str) -> bool {
+    a.replace('/', "\\").to_lowercase() == b.replace('/', "\\").to_lowercase()
+}
+
+fn expand_one(raw: &str, profiles: &[Profile]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     'prof: for vars in profiles {
         let mut s = String::new();
