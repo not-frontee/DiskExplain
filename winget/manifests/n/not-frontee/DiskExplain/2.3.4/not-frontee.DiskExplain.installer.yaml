@@ -4,7 +4,7 @@ PackageVersion: 2.3.4
 InstallerType: portable
 Commands:
 - diskexplain
-ReleaseDate: 2026-12-03
+ReleaseDate: 2026-12-14
 Installers:
 - Architecture: x64
   InstallerUrl: https://github.com/not-frontee/DiskExplain/releases/download/v2.3.4/DiskExplain.exe
