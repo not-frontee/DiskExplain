@@ -650,3 +650,20 @@ fn documents_moved_to_onedrive() {
     // a folder that only starts like Documents is not touched
     assert_eq!(expand_all("%USERPROFILE%/DocumentsOld", &[p]).len(), 1);
 }
+
+#[test]
+fn node_modules_inside_apps_is_not_offered() {
+    let kb = kb();
+    let profiles = build_profiles();
+    let id = |p: String| {
+        let np = norm(&p);
+        let lname = np.rsplit('\\').next().unwrap().to_string();
+        kb.match_dir(&np, &lname, Path::new(&p), &|_| false, false).map(|i| kb.entries[i].id.clone())
+    };
+    let (local, home) = (&profiles[0]["LOCALAPPDATA"], &profiles[0]["USERPROFILE"]);
+    // a part of Discord itself and a plugin of another tool: not project dependencies
+    assert_ne!(id(format!("{}\\Discord\\app-1.0.9273\\modules\\discord_voice-1\\discord_voice\\node_modules", local)).as_deref(), Some("node_modules"));
+    assert_ne!(id(format!("{}\\.codex\\plugins\\cache\\browser\\node_modules", home)).as_deref(), Some("node_modules"));
+    // a project on the desktop still is
+    assert_eq!(id(format!("{}\\Desktop\\my-app\\node_modules", home)).as_deref(), Some("node_modules"));
+}

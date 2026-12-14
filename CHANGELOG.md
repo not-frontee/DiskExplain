@@ -2,6 +2,26 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/), versions: [Semantic Versioning](https://semver.org/).
 
+## 2.3.4 — 2026-12-14
+
+### Added
+- Knowledge base: 68 more entries (554 in all), checked against real scans:
+  - general rules that cover many apps at once: downloaded app updates (`*-updater`), Electron apps in
+    AppData\Local\Programs, anti-cheats (Easy Anti-Cheat, BattlEye, EA, Vanguard), Steam client files and cache;
+  - big space users: CCTV recordings, car diagnostics, SAS.Planet maps, sample libraries (Native Instruments,
+    Splice, EastWest), DCS World and X-Plane, LaTeX, ArcGIS and QGIS, NVIDIA ChatRTX, Citrix, cloud backup apps,
+    MetaTrader, Stable Diffusion WebUI / Forge / Kohya, Flutter SDK, Syzygy tablebases;
+  - apps popular in Asia: QQ and WeGame, Baidu Netdisk, Xunlei, NetEase Cloud Music, Kugou, DingTalk, Feishu,
+    KakaoTalk, LINE, Nexon, Garena, DMM, Wuthering Waves;
+  - regional apps: ConsultantPlus and Garant, Kontur, censorship bypass tools, QuickBooks, TurboTax and Quicken
+    (your tax files are marked as do not delete);
+  - and more: Epic Online Services, CD PROJEKT RED launcher, Mono, Firefox, Arizona RP / MTA, streaming downloads,
+    media servers, synced folders, password managers (do not delete), Anki, photo, DJ and 3D apps, developer tools.
+
+### Fixed
+- `node_modules` inside apps (Discord, Codex and other tools) is no longer offered for deletion: only projects'.
+- The exe's version info names the author as "frontee".
+
 ## 2.3.3 — 2026-12-10
 
 ### Added
