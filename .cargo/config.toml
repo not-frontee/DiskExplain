@@ -1,0 +1,4 @@
+# Link the C runtime statically, so DiskExplain.exe doesn't need the Visual C++ Redistributable
+# (VCRUNTIME140.dll) on a clean Windows. winget's validation runs the exe on such a machine.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
