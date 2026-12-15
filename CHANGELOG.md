@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/), versions: [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+- Unfinished Steam downloads (`steamapps\downloading`) are no longer counted as safe to delete: a game Steam
+  is downloading right now lives there, and deleting it makes Steam start over. The card says to cancel
+  unneeded downloads in Steam instead.
+
 ## 2.3.4 — 2026-12-14
 
 ### Added
