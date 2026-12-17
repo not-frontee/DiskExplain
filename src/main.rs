@@ -20,7 +20,9 @@ const MIN_ITEM: u64 = MB;
 const RETAIN_CHILD: u64 = MB;
 const FALLBACK_LANG: &str = "en";
 
+const FA_DIRECTORY: u32 = 0x10;
 const FA_SPARSE: u32 = 0x200;
+const FA_REPARSE_POINT: u32 = 0x400;
 const FA_COMPRESSED: u32 = 0x800;
 const FA_OFFLINE: u32 = 0x1000;
 const FA_RECALL_ON_OPEN: u32 = 0x40000;
@@ -41,6 +43,7 @@ mod guess;
 mod report;
 mod server;
 mod history;
+mod compare;
 #[cfg(test)]
 mod tests;
 
@@ -53,6 +56,7 @@ use guess::*;
 use report::*;
 use server::*;
 use history::*;
+use compare::*;
 
 // ───────────────────────────── --check-kb ─────────────────────────────
 
@@ -99,7 +103,7 @@ fn check_kb(kb_text: Result<String, String>, kb_name: &str, langs: &[Lang], l: &
 fn usage(l: &Lang) -> String {
     let u = l.s("help", "usage");
     let pad = " ".repeat(u.chars().count() + 18);
-    format!("{}: DiskExplain.exe [root] [--lang LANG] [--kb KB] [--out OUT] [--json JSON] [--unknown-min-gb GB]\n{}[--all] [--threads N] [--no-open] [--no-server] [--no-history] [--install-menu] [--uninstall-menu] [-q] [--check-kb] [--version] [-h]", u, pad)
+    format!("{}: DiskExplain.exe [root] [--lang LANG] [--kb KB] [--out OUT] [--json JSON] [--unknown-min-gb GB]\n{}[--compare OLD NEW] [--all] [--threads N] [--no-open] [--no-server] [--no-history] [--install-menu] [--uninstall-menu] [-q] [--check-kb] [--version] [-h]", u, pad)
 }
 
 fn print_help(l: &Lang) {
@@ -112,7 +116,7 @@ fn print_help(l: &Lang) {
     println!("{}:", opts);
     let rows = [
         ("-h, --help", h("help")), ("--lang LANG", h("lang")), ("--kb KB", h("kb")), ("--out OUT", h("out")),
-        ("--json JSON", h("json")), ("--unknown-min-gb GB", h("unknown_min_gb")), ("--all", h("all")), ("--threads N", h("threads")), ("--no-open", h("no_open")),
+        ("--json JSON", h("json")), ("--compare OLD NEW", h("compare")), ("--unknown-min-gb GB", h("unknown_min_gb")), ("--all", h("all")), ("--threads N", h("threads")), ("--no-open", h("no_open")),
         ("--no-server", h("no_server")), ("--no-history", h("no_history")), ("--install-menu", h("install_menu")), ("--uninstall-menu", h("uninstall_menu")), ("-q, --quiet", h("quiet")),
         ("--check-kb", h("check_kb")), ("--version", h("version")),
     ];
@@ -161,6 +165,8 @@ struct Args {
     kb: Option<String>,
     out: Option<String>,
     json: Option<String>,
+    /// --compare OLD NEW: two saved reports
+    compare: Option<(String, String)>,
     min_gb: f64,
     threads: Option<usize>,
     all: bool,
@@ -194,7 +200,7 @@ impl ArgError {
 }
 
 fn parse_args(args: &[String]) -> Result<Args, ArgError> {
-    let mut a = Args { root: String::new(), lang: "auto".into(), kb: None, out: None, json: None, min_gb: 1.0, threads: None, all: false,
+    let mut a = Args { root: String::new(), lang: "auto".into(), kb: None, out: None, json: None, compare: None, min_gb: 1.0, threads: None, all: false,
         no_open: false, no_server: false, install_menu: false, uninstall_menu: false, no_history: false, quiet: false, check_kb: false, help: false, version: false };
     let mut root_set = false;
     let mut i = 0;
@@ -221,6 +227,15 @@ fn parse_args(args: &[String]) -> Result<Args, ArgError> {
             "--kb" => a.kb = Some(value()?),
             "--out" => a.out = Some(value()?),
             "--json" => a.json = Some(value()?),
+            "--compare" => {
+                let old = value()?;
+                // the second report is always the next argument (also after --compare=OLD)
+                i += 1;
+                match args.get(i) {
+                    Some(v) if !v.starts_with("--") => a.compare = Some((old, v.clone())),
+                    _ => return Err(ArgError::NeedsValue(name.to_string())),
+                }
+            }
             "--unknown-min-gb" => {
                 let v = value()?;
                 a.min_gb = v.trim().replace(',', ".").parse().map_err(|_| ArgError::NotANumber(name.to_string(), v.clone()))?;
@@ -299,6 +314,9 @@ fn run(argv: &[String]) -> i32 {
     }
     if args.install_menu || args.uninstall_menu {
         return context_menu(args.install_menu, l);
+    }
+    if let Some((old, new)) = &args.compare {
+        return compare_reports(old, new, &args, &exe_dir, l);
     }
     let (kb_text, kb_name) = kb_source(&args.kb, &exe_dir);
     if args.check_kb {
@@ -463,8 +481,7 @@ fn scan_one(root: &str, c: &ScanCtx, l: &Lang) -> Option<(Value, Vec<(String, bo
     let unknown_min = (c.args.min_gb.max(0.0) * GB as f64) as u64;
     let mut sc = Scanner::new(c.kb, unknown_min, if c.args.quiet { None } else { Some(l) });
     let threads = c.args.threads.unwrap_or_else(|| default_threads(root));
-    let ok = if threads > 1 { sc.run_parallel(root, threads) } else { sc.run(root) };
-    if !ok {
+    if !sc.run(root, threads) {
         eprintln!("{}", l.t("cli", "no_access", &[("root", root)]));
         return None;
     }

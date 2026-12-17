@@ -10,6 +10,9 @@ extern "system" {
     fn GetUserDefaultUILanguage() -> u16;
     fn GetDiskFreeSpaceExW(dir: *const u16, free_caller: *mut u64, total: *mut u64, total_free: *mut u64) -> i32;
     fn GetCompressedFileSizeW(name: *const u16, high: *mut u32) -> u32;
+    fn GetFileInformationByHandleEx(h: isize, class: u32, buf: *mut c_void, size: u32) -> i32;
+    fn GetVolumePathNameW(path: *const u16, out: *mut u16, len: u32) -> i32;
+    fn GetVolumeInformationW(root: *const u16, name: *mut u16, name_len: u32, serial: *mut u32, max_comp: *mut u32, flags: *mut u32, fs: *mut u16, fs_len: u32) -> i32;
     fn GetLastError() -> u32;
     fn SetLastError(code: u32);
     fn LoadLibraryW(name: *const u16) -> isize;
@@ -125,7 +128,7 @@ pub(crate) fn to_ext(p: &str) -> String {
     }
 }
 
-/// Real on-disk size of compressed/sparse files (.vhdx and the like).
+/// Real on-disk size of compressed files (NTFS compression, CompactOS / WOF) and sparse ones (.vhdx and the like).
 pub(crate) fn allocated_size(path: &str) -> Option<u64> {
     let w = wide(&to_ext(path));
     let mut high = 0u32;
@@ -137,6 +140,149 @@ pub(crate) fn allocated_size(path: &str) -> Option<u64> {
         }
         Some(((high as u64) << 32) + low as u64)
     }
+}
+
+// ───────────────────── listing a folder with file ids and sizes on disk ─────────────────────
+
+/// One entry of a folder listing.
+pub(crate) struct RawEnt {
+    pub(crate) name: String,
+    pub(crate) attrs: u32,
+    /// the reparse tag when the entry is a reparse point (symlink, junction, compressed by WOF…)
+    pub(crate) tag: u32,
+    /// logical size (as in Properties)
+    pub(crate) len: u64,
+    /// space allocated on disk (whole clusters; 0 for tiny files kept inside the MFT)
+    pub(crate) alloc: u64,
+    /// the file id on its volume (0 = unknown); hard links of one file share it
+    pub(crate) id: u64,
+}
+
+impl RawEnt {
+    pub(crate) fn is_dir(&self) -> bool {
+        self.attrs & FA_DIRECTORY != 0
+    }
+    /// Symlinks, junctions and mount points (name surrogates) are not followed.
+    pub(crate) fn is_link(&self) -> bool {
+        self.attrs & FA_REPARSE_POINT != 0 && self.tag & 0x2000_0000 != 0
+    }
+}
+
+pub(crate) enum Listing {
+    Entries(Vec<RawEnt>),
+    /// the folder cannot be opened (no access, gone…)
+    Denied,
+    /// the file system cannot list with ids (some network or old drives): use std::fs instead
+    Unsupported,
+}
+
+const FILE_LIST_DIRECTORY: u32 = 1;
+const FILE_SHARE_ALL: u32 = 1 | 2 | 4;
+const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+const FILE_ID_BOTH_DIRECTORY_INFO: u32 = 10;
+const FILE_ID_BOTH_DIRECTORY_RESTART_INFO: u32 = 11;
+const FILE_ID_EXTD_DIRECTORY_INFO: u32 = 19;
+const FILE_ID_EXTD_DIRECTORY_RESTART_INFO: u32 = 20;
+const ERROR_NO_MORE_FILES: u32 = 18;
+
+fn rd_u32(b: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(b[at..at + 4].try_into().unwrap())
+}
+fn rd_u64(b: &[u8], at: usize) -> u64 {
+    u64::from_le_bytes(b[at..at + 8].try_into().unwrap())
+}
+
+/// Lists a folder with the file id and the allocated size of every entry, without opening the
+/// files (FILE_ID_EXTD_DIR_INFO, or FILE_ID_BOTH_DIR_INFO where that is not supported).
+/// An error in the middle of the listing ends it, like the end of the folder.
+pub(crate) fn list_dir(path: &str) -> Listing {
+    let w = wide(&to_ext(path));
+    let h = unsafe { CreateFileW(w.as_ptr(), FILE_LIST_DIRECTORY, FILE_SHARE_ALL, std::ptr::null(), OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0) };
+    if h == INVALID_HANDLE || h == 0 {
+        return Listing::Denied;
+    }
+    let mut out = vec![];
+    let mut buf = vec![0u64; 8192]; // 64 KB, 8-byte aligned
+    let mut extd = true;
+    let mut first = true;
+    loop {
+        let class = match (extd, first) {
+            (true, true) => FILE_ID_EXTD_DIRECTORY_RESTART_INFO,
+            (true, false) => FILE_ID_EXTD_DIRECTORY_INFO,
+            (false, true) => FILE_ID_BOTH_DIRECTORY_RESTART_INFO,
+            (false, false) => FILE_ID_BOTH_DIRECTORY_INFO,
+        };
+        let ok = unsafe { GetFileInformationByHandleEx(h, class, buf.as_mut_ptr() as *mut c_void, (buf.len() * 8) as u32) };
+        if ok == 0 {
+            let err = unsafe { GetLastError() };
+            if err == ERROR_NO_MORE_FILES {
+                break;
+            }
+            if first && extd {
+                extd = false; // older file systems: the 64-bit id variant
+                continue;
+            }
+            if first {
+                unsafe { CloseHandle(h) };
+                return Listing::Unsupported;
+            }
+            break;
+        }
+        first = false;
+        let b: &[u8] = unsafe { std::slice::from_raw_parts(buf.as_ptr() as *const u8, buf.len() * 8) };
+        let mut off = 0usize;
+        loop {
+            let name_at = if extd { 88 } else { 104 };
+            if off + name_at > b.len() {
+                break;
+            }
+            let e = &b[off..];
+            let next = rd_u32(e, 0) as usize;
+            let name_len = rd_u32(e, 60) as usize;
+            if name_at + name_len > e.len() {
+                break;
+            }
+            let attrs = rd_u32(e, 56);
+            // FILE_ID_BOTH_DIR_INFO has no tag field: for reparse points EaSize holds the tag
+            let tag = if attrs & FA_REPARSE_POINT == 0 { 0 } else if extd { rd_u32(e, 68) } else { rd_u32(e, 64) };
+            let id = if extd {
+                let (lo, hi) = (rd_u64(e, 72), rd_u64(e, 80));
+                lo ^ hi.wrapping_mul(0x9E37_79B9_7F4A_7C15) // NTFS ids are 64-bit (hi = 0); ReFS ones are folded
+            } else {
+                rd_u64(e, 96)
+            };
+            let units: Vec<u16> = e[name_at..name_at + name_len].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
+            let name = String::from_utf16_lossy(&units);
+            if name != "." && name != ".." {
+                out.push(RawEnt { name, attrs, tag, len: rd_u64(e, 40), alloc: rd_u64(e, 48), id });
+            }
+            if next == 0 {
+                break;
+            }
+            off += next;
+        }
+    }
+    unsafe { CloseHandle(h) };
+    Listing::Entries(out)
+}
+
+/// true when file ids on the volume of `path` identify a file (NTFS, ReFS): only there hard links
+/// are recognized by their id.
+pub(crate) fn has_file_ids(path: &str) -> bool {
+    let w = wide(path);
+    let mut vol = [0u16; 1024];
+    let mut fs_name = [0u16; 64];
+    unsafe {
+        if GetVolumePathNameW(w.as_ptr(), vol.as_mut_ptr(), vol.len() as u32) == 0 {
+            return false;
+        }
+        if GetVolumeInformationW(vol.as_ptr(), std::ptr::null_mut(), 0, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), fs_name.as_mut_ptr(), fs_name.len() as u32) == 0 {
+            return false;
+        }
+    }
+    let n = fs_name.iter().position(|c| *c == 0).unwrap_or(fs_name.len());
+    let fs = String::from_utf16_lossy(&fs_name[..n]).to_uppercase();
+    fs == "NTFS" || fs == "REFS"
 }
 
 /// Opens a file, folder or URL with its default handler.

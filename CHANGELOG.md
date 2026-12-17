@@ -2,6 +2,30 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/), versions: [Semantic Versioning](https://semver.org/).
 
+## 2.4.0 — 2026-12-17
+
+### Added
+- `--compare old.html new.html`: compares two saved reports (pages or `--json` files) without scanning. The console
+  lists what grew, shrank, appeared or disappeared, and the page of the newer report shows the changes since the
+  older one. A page of several drives is compared drive by drive.
+
+### Fixed
+- A file with several hard links is counted once, in the first folder where it is found. WinSxS and the folders
+  it shares files with no longer look bigger than they are; the report says how much was not counted twice.
+  The WinSxS description now says so instead of warning that its size is overstated.
+- Sizes are the space files take on disk, not their logical size: files compressed by CompactOS (WOF) or NTFS
+  compression count with their compressed size, tiny files with what they really occupy.
+- The Recycle Bin, System Volume Information and `pagefile.sys` are recognized on every drive, not only on the
+  system one. Knowledge base paths can use `%DRIVE%` for "the root of any drive".
+- No longer marked safe to delete, now "caution": match replays (Fortnite, CS2, Dota 2, PUBG, Rocket League),
+  the Spotify cache (it holds downloaded tracks), `*-updater` folders and unpacked PC maker drivers (`C:\Drivers`,
+  `C:\Intel`…). Their texts say what to check first.
+
+### Changed
+- One scanner instead of two: folders are listed in parallel, then added up in directory order. With one thread
+  (`--threads 1`, hard disks) the same code runs; the result does not depend on the number of threads.
+- Folders are listed with one call per folder that also returns file ids and sizes on disk, without opening files.
+
 ## 2.3.4 — 2026-12-14
 
 ### Added

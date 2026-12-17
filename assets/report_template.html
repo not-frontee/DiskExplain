@@ -141,7 +141,7 @@ function mergeDrives(list){
   a.groups = [...by.values()].sort((p, q) => q.size - p.size);
   a.totals = {};
   for (const k of ['safe','caution','danger','unknown']) a.totals[k] = list.reduce((s, d) => s + ((d.totals || {})[k] || 0), 0);
-  for (const k of ['other','unaccounted','cloud','scanned','n_files','n_dirs','n_inacc','duration']) a[k] = list.reduce((s, d) => s + (d[k] || 0), 0);
+  for (const k of ['other','unaccounted','cloud','hardlinks','scanned','n_files','n_dirs','n_inacc','duration']) a[k] = list.reduce((s, d) => s + (d[k] || 0), 0);
   a.duration = Math.round(a.duration * 10) / 10;
   a.disk = list.every(d => d.disk) ? {total:0, used:0, free:0} : null;
   if (a.disk) for (const d of list) for (const k of ['total','used','free']) a.disk[k] += d.disk[k];
@@ -317,7 +317,8 @@ function header(){
     ${d ? `<div class="note">${esc(R('free_line',{used:fmt(d.used), total:fmt(d.total), free:fmt(d.free)}))}</div>
     <div class="diskbar">${bar}</div>` : ''}
     ${P ? (() => { const ds = t.safe - (P.totals?.safe ?? 0), v = {date:when(P.created), used:fmtDelta(usedDelta()), safe:fmtDelta(ds)};
-      return `<div class="note">${esc(R(Math.abs(ds) >= MB ? 'since_hero' : 'since_hero_short', v))}</div>`; })() : ''}
+      const k = D.compared ? 'compare_hero' : 'since_hero';
+      return `<div class="note">${esc(R(Math.abs(ds) >= MB ? k : k + '_short', v))}</div>`; })() : ''}
   </div>
   <div class="stats">
     ${LEVELS.map(k => `<div class="stat ${k}" data-only="${k}"><div class="l">${esc(levelLabel(k))}</div><div class="v">${fmt(t[k])}</div></div>`).join('')}
@@ -435,7 +436,7 @@ function footer(){
       .map(k => `<li>${esc(R(k,{size:fmt(D.unknown_min)}))}</li>`).join('')}</ul>
   <details><summary>${esc(R('tech_title'))}</summary>
   ${D.disk ? `<p>${R('disk_note',{used:fmt(D.disk.used), total:fmt(D.disk.total), free:fmt(D.disk.free), scanned:fmt(D.scanned)})}${
-      D.unaccounted > GB ? R('disk_unaccounted',{size:fmt(D.unaccounted)}) : ''}${D.cloud > GB ? R('disk_cloud',{size:fmt(D.cloud)}) : ''}.</p>` : ''}
+      D.unaccounted > GB ? R('disk_unaccounted',{size:fmt(D.unaccounted)}) : ''}${D.cloud > GB ? R('disk_cloud',{size:fmt(D.cloud)}) : ''}${D.hardlinks > GB ? R('disk_hardlinks',{size:fmt(D.hardlinks)}) : ''}.</p>` : ''}
   ${D.n_inacc ? `<p>${R('inacc_count',{n:num(D.n_inacc)})}${D.is_admin ? '' : R('inacc_admin')}${R('inacc_examples')}</p><div class="mono">${D.inaccessible.slice(0,12).map(esc).join('<br>')}</div>` : ''}
   </details>
   <p>${esc(R('footer_kb'))} · v${esc(D.version || '')}</p>

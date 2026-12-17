@@ -113,7 +113,7 @@ pub(crate) fn build_report(sc: &Scanner, kb: &KnowledgeBase, root: &str, profile
     json!({
         "version": VERSION, "root": root, "created": now_iso(), "duration": (duration * 10.0).round() / 10.0,
         "disk": du.map(|(t, u, f)| json!({"total": t, "used": u, "free": f})),
-        "scanned": sc.total, "cloud": sc.cloud, "n_dirs": sc.n_dirs, "n_files": sc.n_files, "n_inacc": sc.n_inacc,
+        "scanned": sc.total, "cloud": sc.cloud, "hardlinks": sc.hardlinks, "n_dirs": sc.n_dirs, "n_files": sc.n_files, "n_inacc": sc.n_inacc,
         "inaccessible": inacc, "is_admin": is_admin(), "totals": totals,
         "other": sc.total.saturating_sub(classified),
         "unaccounted": du.map(|(_, u, _)| u.saturating_sub(sc.total)).unwrap_or(0),
