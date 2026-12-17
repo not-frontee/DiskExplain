@@ -8,6 +8,26 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 - Unfinished Steam downloads (`steamapps\downloading`) are no longer counted as safe to delete: a game Steam
   is downloading right now lives there, and deleting it makes Steam start over. The card says to cancel
   unneeded downloads in Steam instead.
+- "Can be freed" no longer counts files that have hard links in other folders too. A package store
+  (pnpm, uv, conda `pkgs`) used to show its whole size as safe to delete, but its files are also the
+  projects' `node_modules` and `.venv`, so deleting the store alone frees almost nothing. The card and the
+  top of the page say how much of a folder is shared this way.
+- Comparing with a scan made before 2.4.0 (history or `--compare`) says that sizes were counted another
+  way then, so WinSxS and compressed folders look smaller only because of that.
+- `--compare` no longer looks at the disk now: an unknown folder missing from the newer report is listed
+  as "gone or now under the threshold" instead of being judged by whether it exists on this PC today.
+- No longer safe, now "caution": PC maker folders `C:\SWTOOLS`, `C:\HP`, `C:\Lenovo` (like `C:\SWSetup`
+  already), `%ProgramData%\Intel\Package Cache` (installers needed to uninstall Intel software),
+  `%ProgramData%\USOPrivate` (Windows Update state). Chocolatey's own `.chocolatey` folder is no longer
+  offered as package backups, and only `kdenlive\cache` is, not the whole Kdenlive folder.
+- Steam installed outside Program Files (`D:\Steam`…) is recognized: its logs, caches, user data and
+  client files get the same cards.
+- A folder whose listing breaks off in the middle is named among the folders that could not be read
+  completely, instead of silently counting as fully read.
+
+### Changed
+- The scanner keeps less in memory on big drives (roughly a third less): folder names instead of full paths,
+  and hard links are found by sorting the file ids once instead of keeping a set of all of them.
 
 ## 2.4.0 — 2026-12-17
 

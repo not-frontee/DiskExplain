@@ -42,7 +42,8 @@ fn parts(v: &Value) -> Vec<Value> {
 /// Adds "what changed since `old`" to `new` (both reports of the same folder or drive).
 pub(crate) fn compare_pair(new: &mut Value, old: &Value) {
     let snap = snapshot(old, old["created"].as_str().unwrap_or(""));
-    attach(new, &snap);
+    // the disk now says nothing about when the reports were made: no check of folders on it
+    attach(new, &snap, false);
     if let Some(o) = new.as_object_mut() {
         // the page must not switch to the history of the newer scan
         o.remove("baselines");
@@ -100,7 +101,12 @@ pub(crate) fn changes(r: &Value, l: &Lang) -> Vec<(i64, String, String)> {
     for g in r["gone"].as_array().into_iter().flatten() {
         let size = g["size"].as_u64().unwrap_or(0);
         if size >= BIG_CHANGE {
-            rows.push((-(size as i64), title_in(&g["title"], &l.code), l.s("cli", "compare_gone")));
+            let note = if g["maybe"] == json!(true) {
+                l.t("cli", "compare_gone_maybe", &[("size", &l.size(r["unknown_min"].as_u64().unwrap_or(GB)))])
+            } else {
+                l.s("cli", "compare_gone")
+            };
+            rows.push((-(size as i64), title_in(&g["title"], &l.code), note));
         }
     }
     rows.sort_by_key(|r| std::cmp::Reverse(r.0.unsigned_abs()));
@@ -135,6 +141,9 @@ pub(crate) fn compare_reports(old_path: &str, new_path: &str, args: &Args, exe_d
         println!("\n{}", l.t("cli", "compare_title", &[("root", root), ("old", &old_time), ("new", &new_time)]));
         if let Some(d) = used_delta(part) {
             println!("{}", l.t("cli", "compare_used", &[("used", &l.size_delta(d))]));
+        }
+        if sizes_differ(part) {
+            println!("{}", l.s("cli", "compare_sizes"));
         }
         let rows = changes(part, l);
         if rows.is_empty() {
