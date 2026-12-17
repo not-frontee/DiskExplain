@@ -1,0 +1,37 @@
+# When a release is published (not a draft, not a pre-release), open a pull request to
+# microsoft/winget-pkgs with the new version. The manifests are made from the previous version
+# that is already in winget-pkgs, with the new InstallerUrl and SHA256 of DiskExplain.exe.
+#
+# Needs once:
+#   - a fork of https://github.com/microsoft/winget-pkgs under the repo owner's account;
+#   - a classic GitHub token with the `public_repo` scope saved as the WINGET_TOKEN secret
+#     (fine-grained tokens can't open the pull request).
+# Works only after the first version (2.3.4) has been accepted into winget-pkgs by hand.
+name: Publish to winget
+
+on:
+  release:
+    types: [released]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to submit, like v2.3.5"
+        required: true
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - name: Check the token is set
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          if (-not $env:WINGET_TOKEN) { throw "Add the WINGET_TOKEN secret first (see the comment at the top of winget.yml)" }
+
+      - uses: vedantmgoyal9/winget-releaser@main
+        with:
+          identifier: not-frontee.DiskExplain
+          release-tag: ${{ inputs.tag || github.event.release.tag_name }}
+          installers-regex: '^DiskExplain\.exe$'
+          max-versions-to-keep: 5
+          token: ${{ secrets.WINGET_TOKEN }}
