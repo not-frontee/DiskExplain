@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/), versions: [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 2.4.1 — 2026-12-17
 
 ### Fixed
 - Unfinished Steam downloads (`steamapps\downloading`) are no longer counted as safe to delete: a game Steam
