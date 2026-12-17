@@ -53,8 +53,8 @@
      "category": "system",
      "level": "danger",
      "paths": ["%WINDIR%/WinSxS"],
-     "what": "Все системные компоненты Windows, их версии и обновления. Размер в отчёте ЗАВЫШЕН: большая часть файлов — жёсткие ссылки на те же данные в System32, анализаторы считают их дважды.",
-     "what_en": "All Windows system components, their versions and updates. Its size in the report is OVERSTATED: most files are hard links to the same data in System32, so analyzers count them twice.",
+     "what": "Все системные компоненты Windows, их версии и обновления. Большая часть файлов — жёсткие ссылки на те же данные в System32 и других папках. Другие анализаторы считают их дважды, а DiskExplain — один раз, в той папке, где встретил раньше (обычно System32). Поэтому здесь показано только то, что WinSxS занимает сверх этого.",
+     "what_en": "All Windows system components, their versions and updates. Most of its files are hard links to the same data in System32 and other folders. Other analyzers count them twice; DiskExplain counts them once, in the folder it met first (usually System32), so here you see only what WinSxS takes on top of that.",
      "how": "Удалять руками НЕЛЬЗЯ — Windows перестанет обновляться или загружаться.\nБезопасно сжать: Пуск → «cmd» → Запуск от имени администратора →\nDism.exe /Online /Cleanup-Image /StartComponentCleanup\nРеальный размер покажет: Dism.exe /Online /Cleanup-Image /AnalyzeComponentStore",
      "how_en": "Never delete it manually — Windows will stop updating or booting.\nSafe cleanup: Start → \"cmd\" → Run as administrator →\nDism.exe /Online /Cleanup-Image /StartComponentCleanup\nReal size: Dism.exe /Online /Cleanup-Image /AnalyzeComponentStore"},
 

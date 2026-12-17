@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/), versions: [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 2.4.0 — 2026-12-17
 
 ### Added
 - `--compare old.html new.html`: compares two saved reports (pages or `--json` files) without scanning. The console
@@ -12,6 +12,7 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 ### Fixed
 - A file with several hard links is counted once, in the first folder where it is found. WinSxS and the folders
   it shares files with no longer look bigger than they are; the report says how much was not counted twice.
+  The WinSxS description now says so instead of warning that its size is overstated.
 - Sizes are the space files take on disk, not their logical size: files compressed by CompactOS (WOF) or NTFS
   compression count with their compressed size, tiny files with what they really occupy.
 - The Recycle Bin, System Volume Information and `pagefile.sys` are recognized on every drive, not only on the
