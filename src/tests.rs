@@ -54,7 +54,7 @@ fn scan_fixture() -> (TempDir, Value, u64) {
     let kb = kb();
     let profiles = build_profiles();
     let mut sc = Scanner::new(&kb, 5 * MB, None);
-    assert!(sc.run(&t.s()));
+    assert!(sc.run(&t.s(), 1));
     let total = sc.total;
     let report = build_report(&sc, &kb, &t.s(), &profiles, 0.1, &langs(), "en");
     (t, report, total)
@@ -121,8 +121,8 @@ fn threads_give_the_same_result() {
     let kb = kb();
     let scan = |threads: usize| {
         let mut sc = Scanner::new(&kb, 2 * MB, None);
-        assert!(if threads > 1 { sc.run_parallel(&t.s(), threads) } else { sc.run(&t.s()) });
-        (sc.items, sc.inaccessible, sc.n_inacc, sc.n_dirs, sc.n_files, sc.cloud, sc.total)
+        assert!(sc.run(&t.s(), threads));
+        (sc.items, sc.inaccessible, sc.n_inacc, sc.n_dirs, sc.n_files, sc.cloud, sc.total, sc.hardlinks)
     };
     let one = scan(1);
     assert!(one.0.iter().any(|i| i.kind == "unknown"));
@@ -152,7 +152,7 @@ fn zero_threshold_lists_no_empty_folders() {
     write(&t.0.join("small").join("f.bin"), 1000);
     let kb = kb();
     let mut sc = Scanner::new(&kb, 0, None);
-    assert!(sc.run(&t.s()));
+    assert!(sc.run(&t.s(), 1));
     assert!(sc.items.iter().all(|it| it.kind != "unknown"));
 }
 
@@ -193,9 +193,9 @@ fn listing_errors_do_not_hang() {
     }
     let t = TempDir::new("noaccess");
     let mut sc = Scanner::new(&kb, MB, None);
-    assert!(sc.run(&t.s()));
+    assert!(sc.run(&t.s(), 1));
     let mut sc = Scanner::new(&kb, MB, None);
-    assert!(!sc.run(&csc)); // the root itself cannot be opened
+    assert!(!sc.run(&csc, 1)); // the root itself cannot be opened
 }
 
 #[test]
@@ -554,7 +554,7 @@ fn telegram_client_in_its_own_folder() {
     write(&p("work/tdata/user_data/report.docx"), 1_500_000);
     let kb = kb();
     let mut sc = Scanner::new(&kb, MB, None);
-    assert!(sc.run(&t.s()));
+    assert!(sc.run(&t.s(), 1));
     let found = |id: &str| -> Vec<String> {
         sc.items.iter().filter(|i| i.entry.map(|e| kb.entries[e].id == id).unwrap_or(false)).map(|i| base_name(&i.path)).collect()
     };
@@ -666,4 +666,138 @@ fn node_modules_inside_apps_is_not_offered() {
     assert_ne!(id(format!("{}\\.codex\\plugins\\cache\\browser\\node_modules", home)).as_deref(), Some("node_modules"));
     // a project on the desktop still is
     assert_eq!(id(format!("{}\\Desktop\\my-app\\node_modules", home)).as_deref(), Some("node_modules"));
+}
+
+/// A file with several hard links (WinSxS and the folders it shares files with) is counted once,
+/// at the first place it is met in directory order, whatever the number of threads.
+#[test]
+fn hard_links_are_counted_once() {
+    let t = TempDir::new("hardlinks");
+    if !has_file_ids(&t.s()) {
+        return; // the temp folder is not on NTFS / ReFS: no file ids to tell links apart
+    }
+    write(&t.0.join("a").join("big.bin"), 3 * MB as usize);
+    fs::create_dir_all(t.0.join("b")).unwrap();
+    fs::hard_link(t.0.join("a").join("big.bin"), t.0.join("b").join("big.bin")).unwrap();
+    fs::hard_link(t.0.join("a").join("big.bin"), t.0.join("b").join("again.bin")).unwrap();
+    write(&t.0.join("c").join("other.bin"), MB as usize);
+    let kb = kb();
+    for threads in [1, 4] {
+        let mut sc = Scanner::new(&kb, MB, None);
+        assert!(sc.run(&t.s(), threads));
+        assert!((4 * MB..4 * MB + 64 * 1024).contains(&sc.total), "{} threads: total {}", threads, sc.total);
+        assert_eq!(sc.hardlinks, 6 * MB);
+        assert_eq!(sc.n_files, 4); // still listed as files
+        // "a" comes first and keeps the size, "b" holds only links met again
+        let unknown = |name: &str| sc.items.iter().find(|i| i.kind == "unknown" && base_name(&i.path) == name).map(|i| i.size);
+        assert_eq!(unknown("a"), Some(3 * MB));
+        assert_eq!(unknown("b"), None);
+    }
+}
+
+/// Sizes are what files take on disk: a compressed file counts with its compressed size.
+#[test]
+fn compressed_files_count_their_size_on_disk() {
+    assert_eq!(counted_size(1000, 4096, 0, String::new), (4096, 0));
+    assert_eq!(counted_size(5000, 8192, FA_OFFLINE, String::new), (0, 5000));
+    let t = TempDir::new("compressed");
+    let f = t.0.join("zeros.bin");
+    write(&f, 4 * MB as usize);
+    // the listing gives sizes and ids without opening files
+    let Listing::Entries(ents) = list_dir(&t.s()) else { panic!("cannot list {}", t.s()) };
+    let e = ents.iter().find(|e| e.name == "zeros.bin").expect("listed");
+    assert_eq!(e.len, 4 * MB);
+    assert!(e.alloc >= 4 * MB);
+    assert!(!e.is_dir() && !e.is_link());
+    let compressed = std::process::Command::new("compact").args(["/c", "/q"]).arg(&f)
+        .stdout(std::process::Stdio::null()).status().map(|s| s.success()).unwrap_or(false);
+    let attrs = fs::metadata(&f).map(|m| m.file_attributes()).unwrap_or(0);
+    if !compressed || attrs & FA_COMPRESSED == 0 {
+        return; // the temp folder's file system cannot compress
+    }
+    let kb = kb();
+    let mut sc = Scanner::new(&kb, MB, None);
+    assert!(sc.run(&t.s(), 1));
+    assert!(sc.total < MB, "a compressed file of zeros counted as {}", sc.total);
+}
+
+/// The Recycle Bin, restore points and the page file are recognized in the root of any drive,
+/// not only on the system one.
+#[test]
+fn drive_root_entries_on_every_drive() {
+    let kb = kb();
+    let id = |p: &str| {
+        let np = norm(p);
+        let lname = np.rsplit('\\').next().unwrap().to_string();
+        kb.match_dir(&np, &lname, Path::new(p), &|_| false, false).map(|i| kb.entries[i].id.clone())
+    };
+    let file = |dir: &str, name: &str| kb_file(&kb, dir, name).map(|i| kb.entries[i].id.clone());
+    for d in ["C", "D", "E"] {
+        assert_eq!(id(&format!("{}:\\$Recycle.Bin", d)).as_deref(), Some("recycle_bin"));
+        assert_eq!(id(&format!("{}:\\System Volume Information", d)).as_deref(), Some("svi"));
+        assert_eq!(file(&format!("{}:\\", d.to_lowercase()), "pagefile.sys").as_deref(), Some("pagefile"));
+    }
+    // only in the root
+    assert_ne!(id("D:\\Backup\\$Recycle.Bin").as_deref(), Some("recycle_bin"));
+    assert_eq!(file("d:\\backup", "pagefile.sys"), None);
+    // the system drive keeps its own entries
+    let sysd = std::env::var("SYSTEMDRIVE").unwrap_or_else(|_| "C:".into());
+    assert_eq!(file(&norm(&format!("{}\\", sysd)), "hiberfil.sys").as_deref(), Some("hiberfil"));
+}
+
+#[test]
+fn doubtful_entries_are_not_safe() {
+    let kb = kb();
+    for id in ["fortnite_demos", "cs2_replays", "dota2_replays", "game_replays", "spotify_cache", "electron_updater_cache", "oem_drivers"] {
+        let e = kb.entries.iter().find(|e| e.id == id).expect(id);
+        assert_eq!(e.level, "caution", "{}", id);
+    }
+}
+
+#[test]
+fn two_saved_reports_are_compared() {
+    let report = |root: &str, created: &str, groups: Value, used: u64| json!({"root": root, "created": created, "version": VERSION,
+        "scanned": used, "disk": {"total": 1000 * GB, "used": used, "free": 1}, "unknown_min": GB,
+        "totals": {"safe": 0, "caution": 0, "danger": 0, "unknown": 0}, "groups": groups, "langs": {"en": {}}, "lang": "en"});
+    let old = report("C:\\", "2026-12-01T10:00:00Z", json!([
+        {"key": "kb:chrome_cache", "level": "safe", "title": {"en": "Chrome cache", "ru": "Кэш Chrome"}, "size": 2 * GB},
+        {"key": "kb:old_thing", "level": "caution", "title": {"en": "Old thing"}, "size": GB}]), 600 * GB);
+    let new = report("C:\\", "2026-12-10T10:00:00Z", json!([
+        {"key": "kb:chrome_cache", "level": "safe", "title": {"en": "Chrome cache", "ru": "Кэш Chrome"}, "size": 5 * GB},
+        {"key": "kb:new_thing", "level": "caution", "title": {"en": "New thing"}, "size": GB}]), 604 * GB);
+    // both a saved page and a --json file can be read
+    let from_page = report_from_text(&render_html(&old, "")).unwrap();
+    assert_eq!(from_page, old);
+    assert_eq!(report_from_text(&serde_json::to_string_pretty(&new).unwrap()).unwrap(), new);
+    assert!(report_from_text("<html>nothing here</html>").is_err());
+    assert!(report_from_text("{\"a\": 1}").is_err());
+
+    let (r, roots) = compare_values(&from_page, new.clone());
+    assert_eq!(roots, ["C:\\"]);
+    assert_eq!(r["compared"], true);
+    assert_eq!(r["groups"][0]["prev"], json!(2 * GB));
+    assert!(r["groups"][1]["prev"].is_null());
+    assert_eq!(r["gone"][0]["key"], "kb:old_thing");
+    assert_eq!(used_delta(&r), Some(4 * GB as i64));
+    let rows = changes(&r, &lang("ru"));
+    assert_eq!(rows.iter().map(|x| x.0).collect::<Vec<_>>(), [3 * GB as i64, GB as i64, -(GB as i64)]);
+    assert_eq!(rows[0].1, "Кэш Chrome");
+    assert!(render_html(&r, "").contains("\"compared\":true"));
+
+    // another drive: nothing to compare
+    let other = report("D:\\", "2026-12-10T10:00:00Z", json!([]), GB);
+    assert!(compare_values(&old, other).1.is_empty());
+    // a page of several drives: each drive with its own
+    let both = combine(vec![new.clone(), report("D:\\", "2026-12-10T10:00:00Z", json!([]), GB)]);
+    let (r, roots) = compare_values(&old, both);
+    assert_eq!(roots, ["C:\\"]);
+    assert_eq!(r["drives"][0]["groups"][0]["prev"], json!(2 * GB));
+    assert!(r["drives"][1]["compared"].is_null());
+
+    let a = parse_args(&["--compare".into(), "old.html".into(), "new.html".into()]).unwrap();
+    assert_eq!(a.compare, Some(("old.html".to_string(), "new.html".to_string())));
+    let a = parse_args(&["--compare=old.json".into(), "new.json".into(), "--no-open".into()]).unwrap();
+    assert_eq!(a.compare, Some(("old.json".to_string(), "new.json".to_string())));
+    assert!(a.no_open);
+    assert_eq!(parse_args(&["--compare".into(), "old.html".into()]).unwrap_err(), ArgError::NeedsValue("--compare".into()));
 }

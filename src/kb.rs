@@ -25,6 +25,33 @@ pub(crate) struct KnowledgeBase {
     pub(crate) anywhere_wild: Vec<(String, String, usize)>,
     pub(crate) files: HashMap<String, usize>,
     pub(crate) file_dirs: HashSet<String>,
+    /// "%DRIVE%/…" folders and files: the same path from the root of any drive ("$recycle.bin")
+    pub(crate) drive_paths: HashMap<String, usize>,
+    pub(crate) drive_files: HashMap<String, usize>,
+}
+
+/// The variable for "the root of any drive", not only the system one (%SYSTEMDRIVE%).
+pub(crate) const DRIVE_VAR: &str = "%drive%";
+
+/// "$Recycle.Bin" from "%DRIVE%/$Recycle.Bin" (normalized), None for other paths.
+fn drive_relative(raw: &str) -> Option<String> {
+    let lower = raw.to_lowercase();
+    let rest = lower.strip_prefix(DRIVE_VAR)?;
+    let rest = rest.strip_prefix('/').or_else(|| rest.strip_prefix('\\'))?;
+    let n = norm(rest).trim_matches('\\').to_string();
+    (!n.is_empty() && !n.contains('%')).then_some(n)
+}
+
+/// true for "c:\\" and the like.
+pub(crate) fn is_drive_root(npath: &str) -> bool {
+    let b = npath.as_bytes();
+    b.len() == 3 && b[1] == b':' && b[2] == b'\\'
+}
+
+/// The part of a path after its drive root ("$recycle.bin" of "d:\\$recycle.bin").
+fn after_drive_root(npath: &str) -> Option<&str> {
+    let b = npath.as_bytes();
+    (b.len() > 3 && b[1] == b':' && b[2] == b'\\').then(|| &npath[3..])
 }
 
 pub(crate) type Profile = HashMap<String, String>;
@@ -210,6 +237,8 @@ impl KnowledgeBase {
             anywhere_wild: vec![],
             files: HashMap::new(),
             file_dirs: HashSet::new(),
+            drive_paths: HashMap::new(),
+            drive_files: HashMap::new(),
         };
         let mut seen = HashSet::new();
         for e in data["entries"].as_array().ok_or("'entries' must be a list")? {
@@ -219,6 +248,10 @@ impl KnowledgeBase {
             let level = e["level"].as_str().unwrap().to_string();
             let idx = kb.entries.len();
             for raw in str_list(&e["paths"]) {
+                if let Some(rel) = drive_relative(&raw) {
+                    kb.drive_paths.entry(rel).or_insert(idx);
+                    continue;
+                }
                 for p in expand_all(&raw, profiles) {
                     let np = norm(&p);
                     if np.contains('*') || np.contains('?') {
@@ -230,6 +263,10 @@ impl KnowledgeBase {
                 }
             }
             for raw in str_list(&e["files"]) {
+                if let Some(rel) = drive_relative(&raw) {
+                    kb.drive_files.entry(rel).or_insert(idx);
+                    continue;
+                }
                 for p in expand_all(&raw, profiles) {
                     let np = norm(&p);
                     if let Some(d) = parent_of(&np) {
@@ -300,6 +337,9 @@ impl KnowledgeBase {
 
     pub(crate) fn match_dir(&self, npath: &str, lname: &str, scan_path: &Path, active: &dyn Fn(usize) -> bool, explained: bool) -> Option<usize> {
         if let Some(&i) = self.exact.get(npath) {
+            return Some(i);
+        }
+        if let Some(&i) = after_drive_root(npath).and_then(|rel| self.drive_paths.get(rel)) {
             return Some(i);
         }
         if let Some(pats) = self.patterns.get(&ncomp(npath)) {

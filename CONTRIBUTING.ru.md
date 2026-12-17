@@ -47,7 +47,7 @@
 | `title` (+ `title_en`…) | название для отчёта |
 | `category` | код категории: `system`, `programs`, `browsers`, `messengers`, `games`, `video`, `personal`, `cloud`, `dev` |
 | `level` | `safe` 🟢, `caution` 🟡 или `danger` 🔴 |
-| `paths` | папки; можно `*` и переменные `%LOCALAPPDATA%`, `%APPDATA%`, `%TEMP%`, `%WINDIR%`, `%PROGRAMDATA%`, `%PROGRAMFILES%`, `%PROGRAMFILES(X86)%`, `%USERPROFILE%`, `%SYSTEMDRIVE%`, `%PUBLIC%` |
+| `paths` | папки; можно `*` и переменные `%LOCALAPPDATA%`, `%APPDATA%`, `%TEMP%`, `%WINDIR%`, `%PROGRAMDATA%`, `%PROGRAMFILES%`, `%PROGRAMFILES(X86)%`, `%USERPROFILE%`, `%SYSTEMDRIVE%`, `%PUBLIC%`; `%DRIVE%` — корень любого диска (для папок, которые есть на каждом диске, например `%DRIVE%/$Recycle.Bin`), `%SYSTEMDRIVE%` — только системного |
 | `files` | отдельные файлы (например, `%SYSTEMDRIVE%/hiberfil.sys`) |
 | `anywhere` | имя или хвост пути, который совпадает в любом месте диска (`node_modules`, `steamapps/common`, `* Previews.lrdata`) |
 | `require` | файл, который должен лежать внутри (например, `pyvenv.cfg` для `.venv`) |

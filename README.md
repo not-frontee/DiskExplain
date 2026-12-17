@@ -46,6 +46,7 @@ To scan another drive or folder, drag it onto `DiskExplain.exe`, or run `DiskExp
 | `--unknown-min-gb 1` | minimum size for "unknown" folders |
 | `--out file.html` | where to save the report (default: the `reports` folder next to the program) |
 | `--json file.json` | also save raw data as JSON |
+| `--compare old.html new.html` | compare two saved reports (`.html` or `.json`): what grew, shrank, appeared or disappeared; nothing is scanned |
 | `--kb file.json` | use a different knowledge base |
 | `--all` | scan all local drives without asking |
 | `--threads N` | number of scan threads (default: up to 8 on an SSD, 1 on a hard disk) |
@@ -63,7 +64,9 @@ To scan another drive or folder, drag it onto `DiskExplain.exe`, or run `DiskExp
 
 DiskExplain walks the disk in several threads, matches every folder against [`assets/knowledge_base.json`](assets/knowledge_base.json) and builds the report. Folders over 1 GB that are not in the base are marked ❔, and the app guesses their owner from the Windows registry, `.exe` details and the file types inside.
 
-After each scan a short summary (sizes only) is kept in `%LOCALAPPDATA%\DiskExplain\history`, so the next scan of the same drive can show what changed. The last 30 scans of each drive or folder are kept, plus one a day for 90 days, to compare with a week or a month ago.
+After each scan a short summary (sizes only) is kept in `%LOCALAPPDATA%\DiskExplain\history`, so the next scan of the same drive can show what changed. The last 30 scans of each drive or folder are kept, plus one a day for 90 days, to compare with a week or a month ago. Any two saved reports can also be compared directly: `DiskExplain.exe --compare old.html new.html`.
+
+Sizes are the space files really take on disk: compressed files (CompactOS, NTFS compression) count with their compressed size, and a file with several hard links (as in WinSxS) is counted once, in the first folder where it is found.
 
 The knowledge base, the languages and the report template are built into the `.exe`. Put a `knowledge_base.json` or a `lang` folder next to it to use your own.
 
