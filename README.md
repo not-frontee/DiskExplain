@@ -15,13 +15,14 @@ WizTree and WinDirStat show *how much* space folders take. DiskExplain tells you
 ## Features
 
 - 🔍 **Fast scan**: about 1 million files in ~10 seconds on an SSD, using several threads (the first scan after a restart takes longer, while Windows reads the disk).
-- 📚 **470+ known folders**: Windows, browsers, games and launchers, GPU caches, messengers, dev tools (`node_modules`, `.venv`, npm/pip/Gradle caches…) and more.
+- 📚 **550+ known folders**: Windows, browsers, games and launchers, GPU caches, messengers, dev tools (`node_modules`, `.venv`, npm/pip/Gradle caches…) and more.
 - 🚦 **A clear label for every folder**: 🟢 safe to delete · 🟡 has consequences · 🔴 do not delete · ❔ unknown (with a guess of what it is).
 - 📊 **HTML report** that opens automatically: "you can safely free up ~XX GB", filters, search, "Open in Explorer", light and dark theme.
 - 💽 **All drives at once**: with several drives the program asks which to scan and shows one report with a drive switcher.
-- 📈 **What changed**: what grew, shrank, appeared or disappeared — since the last scan, a week or a month ago.
+- 📈 **What changed**: what grew, shrank, appeared or disappeared — since the last scan, a week or a month ago, or between any two saved reports (`--compare`).
+- 📏 **Real sizes**: the space folders really take on disk. Compressed files (CompactOS) count with their compressed size, and hard links (WinSxS) are counted once.
 - 🌐 **English and Russian.** The language follows your Windows display language and can be switched in the report with one click.
-- 📦 **One small file.** `DiskExplain.exe` is about 1.3 MB, needs no installation and nothing else.
+- 📦 **One small file.** `DiskExplain.exe` is about 1.4 MB, needs no installation and nothing else.
 - 📴 **Works offline.** No data leaves your computer.
 
 ## Quick start
@@ -46,6 +47,7 @@ To scan another drive or folder, drag it onto `DiskExplain.exe`, or run `DiskExp
 | `--unknown-min-gb 1` | minimum size for "unknown" folders |
 | `--out file.html` | where to save the report (default: the `reports` folder next to the program) |
 | `--json file.json` | also save raw data as JSON |
+| `--compare old.html new.html` | compare two saved reports (`.html` or `.json`): what grew, shrank, appeared or disappeared; nothing is scanned |
 | `--kb file.json` | use a different knowledge base |
 | `--all` | scan all local drives without asking |
 | `--threads N` | number of scan threads (default: up to 8 on an SSD, 1 on a hard disk) |
@@ -63,7 +65,9 @@ To scan another drive or folder, drag it onto `DiskExplain.exe`, or run `DiskExp
 
 DiskExplain walks the disk in several threads, matches every folder against [`assets/knowledge_base.json`](assets/knowledge_base.json) and builds the report. Folders over 1 GB that are not in the base are marked ❔, and the app guesses their owner from the Windows registry, `.exe` details and the file types inside.
 
-After each scan a short summary (sizes only) is kept in `%LOCALAPPDATA%\DiskExplain\history`, so the next scan of the same drive can show what changed. The last 30 scans of each drive or folder are kept, plus one a day for 90 days, to compare with a week or a month ago.
+After each scan a short summary (sizes only) is kept in `%LOCALAPPDATA%\DiskExplain\history`, so the next scan of the same drive can show what changed. The last 30 scans of each drive or folder are kept, plus one a day for 90 days, to compare with a week or a month ago. Any two saved reports can also be compared directly: `DiskExplain.exe --compare old.html new.html`.
+
+Sizes are the space files really take on disk: compressed files (CompactOS, NTFS compression) count with their compressed size, and a file with several hard links (as in WinSxS) is counted once, in the first folder where it is found.
 
 The knowledge base, the languages and the report template are built into the `.exe`. Put a `knowledge_base.json` or a `lang` folder next to it to use your own.
 
@@ -72,9 +76,12 @@ The knowledge base, the languages and the report template are built into the `.e
 Install [Rust](https://rustup.rs/), then:
 
 ```
-cargo build --release      # target\release\diskexplain.exe
-cargo test --release       # tests
+cargo build --release                  # target\release\diskexplain.exe
+cargo test --release                   # tests
+cargo run --release -- --check-kb      # validate the knowledge base
 ```
+
+It builds and runs on Windows only: the scanner uses the Windows API directly.
 
 ## Contributing
 
@@ -82,7 +89,7 @@ The easiest way to help is to add folders to the knowledge base or translate the
 
 ## Privacy and disclaimer
 
-Everything runs locally. Reports are saved to the `reports` folder and contain paths from your computer, so do not publish them. Scan summaries in `%LOCALAPPDATA%\DiskExplain\history` contain paths too; delete that folder to forget them.
+Everything runs locally. Reports are saved to the `reports` folder next to the program (or to `%TEMP%\DiskExplain` if that folder is not writable, for example in Program Files) and contain paths from your computer, so do not publish them. Scan summaries in `%LOCALAPPDATA%\DiskExplain\history` contain paths too; delete that folder to forget them.
 
 DiskExplain only gives recommendations. Before deleting anything, make sure you do not need it, and prefer the cleanup method the report suggests. The authors are not responsible for any data loss.
 

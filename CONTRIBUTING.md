@@ -47,7 +47,7 @@ The base language of the knowledge base is Russian (`title`, `what`, `how`); tra
 | `title` (+ `title_en`…) | name shown in the report |
 | `category` | category code: `system`, `programs`, `browsers`, `messengers`, `games`, `video`, `personal`, `cloud`, `dev` |
 | `level` | `safe` 🟢, `caution` 🟡 or `danger` 🔴 |
-| `paths` | folders; `*` and the variables `%LOCALAPPDATA%`, `%APPDATA%`, `%TEMP%`, `%WINDIR%`, `%PROGRAMDATA%`, `%PROGRAMFILES%`, `%PROGRAMFILES(X86)%`, `%USERPROFILE%`, `%SYSTEMDRIVE%`, `%PUBLIC%` are allowed |
+| `paths` | folders; `*` and the variables `%LOCALAPPDATA%`, `%APPDATA%`, `%TEMP%`, `%WINDIR%`, `%PROGRAMDATA%`, `%PROGRAMFILES%`, `%PROGRAMFILES(X86)%`, `%USERPROFILE%`, `%SYSTEMDRIVE%`, `%PUBLIC%` are allowed; `%DRIVE%` is the root of any drive (for folders every drive has, like `%DRIVE%/$Recycle.Bin`), `%SYSTEMDRIVE%` only the system one |
 | `files` | individual files (for example `%SYSTEMDRIVE%/hiberfil.sys`) |
 | `anywhere` | a folder name or path tail that matches anywhere on the disk (`node_modules`, `steamapps/common`, `* Previews.lrdata`) |
 | `require` | a file that must exist inside (for example `pyvenv.cfg` for `.venv`) |
