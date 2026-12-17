@@ -505,10 +505,10 @@ fn compare_with_history(report: &mut Value, root: &str, stamp: &str, l: &Lang) {
     let Some(dir) = history_dir() else { return };
     let bases = load_baselines(&dir, root, stamp);
     if let Some((_, prev)) = bases.first() {
-        attach(report, prev);
+        attach(report, prev, true);
         // the page can switch to "a week ago" / "a month ago"
         let all: Vec<Value> = bases.iter().map(|(id, p)| {
-            let mut c = compare(report, p);
+            let mut c = compare(report, p, true);
             c["id"] = json!(id);
             c
         }).collect();
@@ -516,6 +516,9 @@ fn compare_with_history(report: &mut Value, root: &str, stamp: &str, l: &Lang) {
         if let Some(d) = used_delta(report) {
             let date = prev["local"].as_str().unwrap_or("?");
             println!("{}", l.t("cli", "since_last", &[("date", date), ("used", &l.size_delta(d))]));
+        }
+        if sizes_differ(report) {
+            println!("{}", l.s("cli", "compare_sizes"));
         }
     }
     let shown = format!("{} {}:{}", &stamp[..10], &stamp[11..13], &stamp[13..15]);

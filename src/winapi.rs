@@ -169,7 +169,8 @@ impl RawEnt {
 }
 
 pub(crate) enum Listing {
-    Entries(Vec<RawEnt>),
+    /// the entries, and false when the listing broke off before the end of the folder
+    Entries(Vec<RawEnt>, bool),
     /// the folder cannot be opened (no access, gone…)
     Denied,
     /// the file system cannot list with ids (some network or old drives): use std::fs instead
@@ -194,7 +195,7 @@ fn rd_u64(b: &[u8], at: usize) -> u64 {
 
 /// Lists a folder with the file id and the allocated size of every entry, without opening the
 /// files (FILE_ID_EXTD_DIR_INFO, or FILE_ID_BOTH_DIR_INFO where that is not supported).
-/// An error in the middle of the listing ends it, like the end of the folder.
+/// An error in the middle of the listing ends it: the entries so far are returned, marked incomplete.
 pub(crate) fn list_dir(path: &str) -> Listing {
     let w = wide(&to_ext(path));
     let h = unsafe { CreateFileW(w.as_ptr(), FILE_LIST_DIRECTORY, FILE_SHARE_ALL, std::ptr::null(), OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0) };
@@ -205,6 +206,7 @@ pub(crate) fn list_dir(path: &str) -> Listing {
     let mut buf = vec![0u64; 8192]; // 64 KB, 8-byte aligned
     let mut extd = true;
     let mut first = true;
+    let mut complete = true;
     loop {
         let class = match (extd, first) {
             (true, true) => FILE_ID_EXTD_DIRECTORY_RESTART_INFO,
@@ -226,6 +228,7 @@ pub(crate) fn list_dir(path: &str) -> Listing {
                 unsafe { CloseHandle(h) };
                 return Listing::Unsupported;
             }
+            complete = false;
             break;
         }
         first = false;
@@ -263,7 +266,7 @@ pub(crate) fn list_dir(path: &str) -> Listing {
         }
     }
     unsafe { CloseHandle(h) };
-    Listing::Entries(out)
+    Listing::Entries(out, complete)
 }
 
 /// true when file ids on the volume of `path` identify a file (NTFS, ReFS): only there hard links

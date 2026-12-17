@@ -429,7 +429,7 @@ fn history_offers_a_week_and_a_month_ago() {
     let got: Vec<(&str, &str)> = b.iter().map(|(id, v)| (*id, v["local"].as_str().unwrap())).collect();
     assert_eq!(got, [("last", "2026-12-02_090000"), ("week", "2026-11-20_100000"), ("month", "2026-11-01_100000")]);
     // the version of the earlier scan reaches the page
-    let c = compare(&json!({"groups": []}), &b[0].1);
+    let c = compare(&json!({"groups": []}), &b[0].1, true);
     assert_eq!(c["previous"]["version"], "2.1.0");
     // only recent scans: no "week" or "month"
     let t2 = TempDir::new("baselines2");
@@ -463,7 +463,7 @@ fn history_compares_with_the_previous_scan() {
     second["groups"].as_array_mut().unwrap().push(json!({"key": "unknown:C:\\New", "kind": "unknown", "level": "unknown", "title": "New", "size": GB}));
     let prev = load_previous(&dir, "c:\\").expect("found by the same root, any case");
     assert_eq!(prev["local"], "2026-12-01 13:00");
-    attach(&mut second, &prev);
+    attach(&mut second, &prev, true);
     let g = &second["groups"];
     assert_eq!(g[0]["prev"], json!(2 * GB));
     assert!(g[1]["prev"].is_null()); // new
@@ -519,14 +519,14 @@ fn history_unknown_folders_need_the_same_threshold() {
     let prev = snapshot(&report(GB, prev_groups), "x");
     // same threshold: a folder that fell below it is not "gone", a deleted one is
     let mut now = report(GB, json!([{"key": "unknown:C:\\Other", "level": "unknown", "size": GB}]));
-    attach(&mut now, &prev);
+    attach(&mut now, &prev, true);
     let gone: Vec<&str> = now["gone"].as_array().unwrap().iter().map(|g| g["key"].as_str().unwrap()).collect();
     assert_eq!(gone, vec![key_gone.as_str()]);
     assert_eq!(now["groups"][0]["prev"], json!(GB));
     // another threshold: unknown folders are not compared at all
     let mut now = report(GB / 50, json!([{"key": "unknown:C:\\Other", "level": "unknown", "size": GB},
                                          {"key": "kb:x", "level": "safe", "size": GB}]));
-    attach(&mut now, &prev);
+    attach(&mut now, &prev, true);
     assert!(now["gone"].as_array().unwrap().is_empty());
     assert!(now["groups"][0].get("prev").is_none());
     assert!(now["groups"][1]["prev"].is_null()); // a knowledge base group is still compared: new
@@ -704,7 +704,7 @@ fn compressed_files_count_their_size_on_disk() {
     let f = t.0.join("zeros.bin");
     write(&f, 4 * MB as usize);
     // the listing gives sizes and ids without opening files
-    let Listing::Entries(ents) = list_dir(&t.s()) else { panic!("cannot list {}", t.s()) };
+    let Listing::Entries(ents, true) = list_dir(&t.s()) else { panic!("cannot list {}", t.s()) };
     let e = ents.iter().find(|e| e.name == "zeros.bin").expect("listed");
     assert_eq!(e.len, 4 * MB);
     assert!(e.alloc >= 4 * MB);
@@ -800,4 +800,115 @@ fn two_saved_reports_are_compared() {
     assert_eq!(a.compare, Some(("old.json".to_string(), "new.json".to_string())));
     assert!(a.no_open);
     assert_eq!(parse_args(&["--compare".into(), "old.html".into()]).unwrap_err(), ArgError::NeedsValue("--compare".into()));
+}
+
+/// Files with hard links in other folders too (a package store and the projects made from it)
+/// are not "can be freed" in the safe folder where they are counted: deleting it alone frees nothing.
+#[test]
+fn hard_linked_files_in_safe_folders_are_not_counted_as_freeable() {
+    let t = TempDir::new("shared");
+    if !has_file_ids(&t.s()) {
+        return; // no file ids on the temp folder's file system: no hard links to tell apart
+    }
+    // ".mypy_cache" (safe) comes first in directory order and keeps the size
+    write(&t.0.join(".mypy_cache").join("store.bin"), 3 * MB as usize);
+    write(&t.0.join(".mypy_cache").join("own.bin"), 2 * MB as usize);
+    fs::create_dir_all(t.0.join("proj")).unwrap();
+    fs::hard_link(t.0.join(".mypy_cache").join("store.bin"), t.0.join("proj").join("store.bin")).unwrap();
+    let kb = kb();
+    let mut sc = Scanner::new(&kb, MB, None);
+    assert!(sc.run(&t.s(), 2));
+    let cache = sc.items.iter().find(|i| i.kind == "kb" && base_name(&i.path) == ".mypy_cache").expect("cache item");
+    assert_eq!(cache.shared, 3 * MB);
+    let r = build_report(&sc, &kb, &t.s(), &build_profiles(), 0.1, &langs(), "en");
+    let g = group(&r, "python_tool_caches").expect("group");
+    assert!(g["size"].as_u64().unwrap() >= 5 * MB);
+    assert_eq!(g["shared"], json!(3 * MB));
+    // only the cache's own file can be freed
+    let safe = r["totals"]["safe"].as_u64().unwrap();
+    assert!((2 * MB..3 * MB).contains(&safe), "safe {}", safe);
+    assert_eq!(r["shared"], json!(3 * MB));
+    assert!(render_html(&r, "").contains("\"shared\""));
+}
+
+/// Reports made before 2.4.0 measured sizes another way, and the comparison says so; 2.4.0 itself
+/// already measured on disk.
+#[test]
+fn comparison_with_reports_before_on_disk_sizes() {
+    assert_eq!(sizes_of(&json!({"version": "2.3.4"})), Value::Null);
+    assert_eq!(sizes_of(&json!({})), Value::Null);
+    assert_eq!(sizes_of(&json!({"version": "2.4.0"})), json!(SIZES));
+    assert_eq!(sizes_of(&json!({"version": "10.0.1"})), json!(SIZES));
+    let report = |version: Value, sizes: Value| json!({"root": "C:\\", "version": version, "sizes": sizes, "scanned": GB, "groups": []});
+    let now = report(json!(VERSION), json!(SIZES));
+    for (prev, differ) in [(report(json!("2.3.4"), Value::Null), true), (report(json!("2.4.0"), Value::Null), false), (now.clone(), false)] {
+        let mut r = now.clone();
+        attach(&mut r, &snapshot(&prev, "x"), true);
+        assert_eq!(sizes_differ(&r), differ, "{}", prev["version"]);
+    }
+    for l in langs() {
+        for (sec, k) in [("cli", "compare_sizes"), ("report", "since_sizes"), ("report", "note_shared"), ("report", "hero_shared")] {
+            assert!(!l.s(sec, k).is_empty(), "{} {}", l.code, k);
+        }
+    }
+}
+
+/// Two saved reports: an unknown folder missing from the newer one may only have fallen below
+/// the threshold, and the disk now says nothing about it.
+#[test]
+fn compared_reports_do_not_look_at_the_disk() {
+    let t = TempDir::new("compare_maybe");
+    let here = t.0.join("StillOnDisk");
+    fs::create_dir_all(&here).unwrap();
+    let key = format!("unknown:{}", here.to_string_lossy());
+    let report = |created: &str, groups: Value| json!({"root": "C:\\", "created": created, "version": VERSION, "sizes": SIZES,
+        "scanned": GB, "unknown_min": GB, "totals": {"safe": 0, "caution": 0, "danger": 0, "unknown": 0}, "groups": groups});
+    let old = report("2026-12-01T10:00:00Z", json!([{"key": key, "level": "unknown", "title": "StillOnDisk", "size": 2 * GB}]));
+    let new = report("2026-12-10T10:00:00Z", json!([]));
+    let (r, _) = compare_values(&old, new.clone());
+    assert_eq!(r["gone"][0]["key"], json!(key));
+    assert_eq!(r["gone"][0]["maybe"], json!(true));
+    let rows = changes(&r, &lang("en"));
+    assert!(rows[0].2.contains("under"), "{}", rows[0].2);
+    // a scan made just now: the folder is still there, so it only fell below the threshold
+    let mut live = new;
+    attach(&mut live, &snapshot(&old, "x"), true);
+    assert!(live["gone"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn levels_agree_and_steam_anywhere() {
+    let kb = kb();
+    let level = |id: &str| kb.entries.iter().find(|e| e.id == id).unwrap_or_else(|| panic!("{}", id)).level.clone();
+    for id in ["oem_downloads", "usoprivate", "package_cache", "oem_drivers"] {
+        assert_eq!(level(id), "caution", "{}", id);
+    }
+    let id = |p: &str| {
+        let np = norm(p);
+        let lname = np.rsplit('\\').next().unwrap().to_string();
+        kb.match_dir(&np, &lname, Path::new(p), &|_| false, false).map(|i| kb.entries[i].id.clone())
+    };
+    let pd = std::env::var("PROGRAMDATA").unwrap_or_else(|_| "C:\\ProgramData".into());
+    assert_eq!(id(&format!("{}\\Intel\\Package Cache", pd)).as_deref(), Some("package_cache"));
+    assert_eq!(id(&format!("{}\\chocolatey\\.chocolatey", pd)), None); // part of Chocolatey itself
+    assert_eq!(id(&format!("{}\\USOPrivate", pd)).as_deref(), Some("usoprivate"));
+    // Steam installed elsewhere (D:\Steam): recognized by steam.exe next to its folders
+    let t = TempDir::new("steam");
+    let steam = t.0.join("Steam");
+    write(&steam.join("steam.exe"), 10);
+    for d in ["logs", "appcache\\httpcache", "depotcache", "userdata", "steamui"] {
+        fs::create_dir_all(steam.join(d)).unwrap();
+    }
+    let s = |sub: &str| id(&format!("{}\\{}", steam.to_string_lossy(), sub));
+    assert_eq!(id(&steam.to_string_lossy()).as_deref(), Some("steam_root"));
+    assert_eq!(s("logs").as_deref(), Some("steam_junk"));
+    assert_eq!(s("appcache\\httpcache").as_deref(), Some("steam_junk"));
+    assert_eq!(s("depotcache").as_deref(), Some("steam_client_cache"));
+    assert_eq!(s("userdata").as_deref(), Some("steam_userdata"));
+    assert_eq!(s("steamui").as_deref(), Some("steam_client_files"));
+    // a folder called Steam without the client is not taken for it
+    let other = t.0.join("Other").join("Steam");
+    fs::create_dir_all(other.join("logs")).unwrap();
+    assert_eq!(id(&other.to_string_lossy()), None);
+    assert_eq!(id(&other.join("logs").to_string_lossy()), None);
 }

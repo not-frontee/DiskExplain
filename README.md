@@ -67,7 +67,7 @@ DiskExplain walks the disk in several threads, matches every folder against [`as
 
 After each scan a short summary (sizes only) is kept in `%LOCALAPPDATA%\DiskExplain\history`, so the next scan of the same drive can show what changed. The last 30 scans of each drive or folder are kept, plus one a day for 90 days, to compare with a week or a month ago. Any two saved reports can also be compared directly: `DiskExplain.exe --compare old.html new.html`.
 
-Sizes are the space files really take on disk: compressed files (CompactOS, NTFS compression) count with their compressed size, and a file with several hard links (as in WinSxS) is counted once, in the first folder where it is found.
+Sizes are the space files really take on disk: compressed files (CompactOS, NTFS compression) count with their compressed size, and a file with several hard links (as in WinSxS) is counted once, in the first folder where it is found. If that folder is safe to delete but the same files are also in other folders (a package cache and the projects made from it), those bytes are not counted in "can be freed": deleting only that folder would not free them.
 
 The knowledge base, the languages and the report template are built into the `.exe`. Put a `knowledge_base.json` or a `lang` folder next to it to use your own.
 

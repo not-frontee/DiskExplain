@@ -2,11 +2,18 @@
 
 use super::*;
 
+/// How sizes are measured, kept in every report and scan summary: since 2.4.0 the space files take
+/// on disk with hard links counted once. Earlier reports have none (logical sizes, links twice),
+/// so a comparison with them says that part of the change comes from the way of counting.
+pub(crate) const SIZES: &str = "on_disk";
+
 /// The report data the HTML page and --json show.
 #[allow(clippy::too_many_arguments)] // all of it is needed and comes from different places
 pub(crate) fn build_report(sc: &Scanner, kb: &KnowledgeBase, root: &str, profiles: &[Profile], duration: f64, langs: &[Lang], lang: &str) -> Value {
     let items: &[Item] = &sc.items;
     let mut excl: Vec<u64> = items.iter().map(|i| i.size).collect();
+    // of that, bytes shared by hard links with folders outside (not freed by deleting this alone)
+    let mut excl_shared: Vec<u64> = items.iter().map(|i| i.shared).collect();
     let mut by_path: HashMap<String, usize> = HashMap::new();
     for (i, it) in items.iter().enumerate() {
         if it.kind == "kb" && !it.is_file {
@@ -20,6 +27,7 @@ pub(crate) fn build_report(sc: &Scanner, kb: &KnowledgeBase, root: &str, profile
             p = par;
             if let Some(&a) = by_path.get(&p) {
                 excl[a] = excl[a].saturating_sub(it.size);
+                excl_shared[a] = excl_shared[a].saturating_sub(it.shared);
                 break;
             }
         }
@@ -68,11 +76,13 @@ pub(crate) fn build_report(sc: &Scanner, kb: &KnowledgeBase, root: &str, profile
         }
         let top: Vec<Value> = it.top.iter().map(|(n, s)| json!([n, s])).collect();
         groups.get_mut(&key).unwrap()["members"].as_array_mut().unwrap().push(json!({
-            "oid": k + 1, "path": it.path, "size": it.size, "total": it.total, "excl": excl[k], "nfiles": it.nfiles,
+            "oid": k + 1, "path": it.path, "size": it.size, "total": it.total, "excl": excl[k], "shared": excl_shared[k], "nfiles": it.nfiles,
             "top": top, "inaccessible": it.inaccessible, "is_file": it.is_file}));
     }
     let mut out: Vec<Value> = vec![];
     let mut totals: HashMap<String, u64> = ["safe", "caution", "danger", "unknown"].iter().map(|s| (s.to_string(), 0)).collect();
+    // safe folders' bytes that are hard links of files kept elsewhere: not counted as "can be freed"
+    let mut shared_safe = 0u64;
     for key in order {
         let mut g = groups.remove(&key).unwrap();
         let mut ms: Vec<Value> = g["members"].as_array().unwrap().clone();
@@ -95,11 +105,18 @@ pub(crate) fn build_report(sc: &Scanner, kb: &KnowledgeBase, root: &str, profile
             }
         }
         let ex: u64 = ms.iter().map(|m| m["excl"].as_u64().unwrap_or(0)).sum();
+        let exsh: u64 = ms.iter().map(|m| m["shared"].as_u64().unwrap_or(0)).sum::<u64>().min(ex);
         let inacc = ms.iter().all(|m| m["inaccessible"].as_bool().unwrap_or(false));
-        *totals.get_mut(g["level"].as_str().unwrap()).unwrap() += ex;
+        if g["level"] == "safe" {
+            totals.insert("safe".into(), totals["safe"] + ex - exsh);
+            shared_safe += exsh;
+        } else {
+            *totals.get_mut(g["level"].as_str().unwrap()).unwrap() += ex;
+        }
         g["members"] = json!(ms);
         g["size"] = json!(size);
         g["excl"] = json!(ex);
+        g["shared"] = json!(exsh);
         g["inaccessible"] = json!(inacc);
         out.push(g);
     }
@@ -111,11 +128,11 @@ pub(crate) fn build_report(sc: &Scanner, kb: &KnowledgeBase, root: &str, profile
     inacc.sort_by_key(|a| (a.matches('\\').count(), a.to_lowercase()));
     inacc.truncate(40);
     json!({
-        "version": VERSION, "root": root, "created": now_iso(), "duration": (duration * 10.0).round() / 10.0,
+        "version": VERSION, "sizes": SIZES, "root": root, "created": now_iso(), "duration": (duration * 10.0).round() / 10.0,
         "disk": du.map(|(t, u, f)| json!({"total": t, "used": u, "free": f})),
         "scanned": sc.total, "cloud": sc.cloud, "hardlinks": sc.hardlinks, "n_dirs": sc.n_dirs, "n_files": sc.n_files, "n_inacc": sc.n_inacc,
         "inaccessible": inacc, "is_admin": is_admin(), "totals": totals,
-        "other": sc.total.saturating_sub(classified),
+        "other": sc.total.saturating_sub(classified + shared_safe), "shared": shared_safe,
         "unaccounted": du.map(|(_, u, _)| u.saturating_sub(sc.total)).unwrap_or(0),
         "unknown_min": sc.unknown_min, "groups": out, "lang": lang, "fallback": FALLBACK_LANG, "base": kb.base_lang,
         "langs": Value::Object(langs.iter().map(|l| (l.code.clone(), l.for_report())).collect()),
