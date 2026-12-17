@@ -251,7 +251,7 @@ pub(crate) fn list_dir(path: &str) -> Listing {
             } else {
                 rd_u64(e, 96)
             };
-            let units: Vec<u16> = e[name_at..name_at + name_len].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            let units: Vec<u16> = e[name_at..name_at + name_len].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
             let name = String::from_utf16_lossy(&units);
             if name != "." && name != ".." {
                 out.push(RawEnt { name, attrs, tag, len: rd_u64(e, 40), alloc: rd_u64(e, 48), id });
