@@ -40,7 +40,7 @@ pub(crate) fn snapshot(report: &Value, local_time: &str) -> Value {
         "scanned": report["scanned"], "disk": report["disk"], "totals": report["totals"],
         "unknown_min": report["unknown_min"], "groups": groups,
         // a newer version knows more folders: comparing with an older one is not quite fair
-        "version": report["version"],
+        "version": report["version"], "sizes": report["sizes"],
     })
 }
 
@@ -151,8 +151,11 @@ pub(crate) fn save(dir: &Path, root: &str, snap: &Value, stamp: &str) -> std::io
 /// Unknown folders are listed only above the "unknown" threshold, so they are compared only when
 /// both scans used the same threshold; otherwise they get no "prev" at all (the report shows no
 /// change for them). An unknown folder that still exists but fell below the threshold is not "gone".
-pub(crate) fn attach(report: &mut Value, prev: &Value) {
-    let c = compare(report, prev);
+/// `live`: the report is a scan made just now, so the disk tells whether such a folder still
+/// exists. Otherwise (two saved reports) the disk may have changed since, or be another PC's:
+/// those folders are listed as "gone or now below the threshold" ("maybe").
+pub(crate) fn attach(report: &mut Value, prev: &Value, live: bool) {
+    let c = compare(report, prev, live);
     if let Some(groups) = report["groups"].as_array_mut() {
         for g in groups.iter_mut() {
             let key = g["key"].as_str().unwrap_or("").to_string();
@@ -172,7 +175,7 @@ pub(crate) fn attach(report: &mut Value, prev: &Value) {
 
 /// The comparison with `prev` without changing the report: {"prev": {group key: size then or
 /// null}, "gone": [...], "previous": {...}}. The page switches between several of these.
-pub(crate) fn compare(report: &Value, prev: &Value) -> Value {
+pub(crate) fn compare(report: &Value, prev: &Value, live: bool) -> Value {
     let pg = prev["groups"].as_object().cloned().unwrap_or_default();
     let same_threshold = !prev["unknown_min"].is_null() && prev["unknown_min"] == report["unknown_min"];
     let unknown_path = |key: &str| key.strip_prefix("unknown:").map(|p| p.to_string());
@@ -185,23 +188,53 @@ pub(crate) fn compare(report: &Value, prev: &Value) -> Value {
         }
         seen.insert(key);
     }
-    let really_gone = |k: &str| match unknown_path(k) {
-        Some(path) => same_threshold && !Path::new(&path).exists(),
-        None => true,
+    // Some(maybe): listed as gone; maybe = it may only have fallen below the threshold
+    let gone_how = |k: &str| match unknown_path(k) {
+        Some(_) if !same_threshold => None,
+        Some(path) if live => (!Path::new(&path).exists()).then_some(false),
+        Some(_) => Some(true),
+        None => Some(false),
     };
     let mut gone: Vec<Value> = pg
         .iter()
-        .filter(|(k, p)| !seen.contains(*k) && p["size"].as_u64().unwrap_or(0) >= MB && really_gone(k))
-        .map(|(k, p)| json!({"key": k, "title": p["title"], "level": p["level"], "size": p["size"]}))
+        .filter(|(k, p)| !seen.contains(*k) && p["size"].as_u64().unwrap_or(0) >= MB)
+        .filter_map(|(k, p)| {
+            let maybe = gone_how(k)?;
+            let mut g = json!({"key": k, "title": p["title"], "level": p["level"], "size": p["size"]});
+            if maybe {
+                g["maybe"] = json!(true);
+            }
+            Some(g)
+        })
         .collect();
     gone.sort_by_key(|g| std::cmp::Reverse(g["size"].as_u64().unwrap_or(0)));
     json!({
         "prev": prevs, "gone": gone,
         "previous": {
             "created": prev["created"], "local": prev["local"], "scanned": prev["scanned"],
-            "disk": prev["disk"], "totals": prev["totals"], "version": prev["version"],
+            "disk": prev["disk"], "totals": prev["totals"], "version": prev["version"], "sizes": sizes_of(prev),
         },
     })
+}
+
+/// How an earlier report or summary measured sizes. 2.4.0 already counted on disk but did not
+/// say so yet: its reports are taken as SIZES too.
+pub(crate) fn sizes_of(prev: &Value) -> Value {
+    if !prev["sizes"].is_null() {
+        return prev["sizes"].clone();
+    }
+    let v: Vec<u32> = prev["version"].as_str().unwrap_or("").split('.').map(|x| x.parse().unwrap_or(0)).collect();
+    if v.len() >= 2 && (v[0], v[1]) >= (2, 4) {
+        json!(SIZES)
+    } else {
+        Value::Null
+    }
+}
+
+/// true when the earlier scan measured sizes another way (before 2.4.0): folders with hard links
+/// or compressed files then look smaller now only because of that.
+pub(crate) fn sizes_differ(report: &Value) -> bool {
+    !report["previous"].is_null() && report["previous"]["sizes"] != report["sizes"]
 }
 
 /// Change of used space since `prev` (disk usage for a whole drive, scanned size otherwise).

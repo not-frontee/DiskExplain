@@ -134,14 +134,14 @@ function mergeDrives(list){
   const a = Object.assign({}, list[0]), by = new Map();
   for (const d of list) for (const g of d.groups){
     const x = by.get(g.key);
-    if (x){ x.members = x.members.concat(g.members); x.size += g.size; x.excl += g.excl; x.inaccessible = x.inaccessible || g.inaccessible; }
+    if (x){ x.members = x.members.concat(g.members); x.size += g.size; x.excl += g.excl; x.shared = (x.shared || 0) + (g.shared || 0); x.inaccessible = x.inaccessible || g.inaccessible; }
     else { const c = Object.assign({}, g); delete c.prev; c.members = g.members.slice(); by.set(g.key, c); }
   }
   for (const x of by.values()) x.members.sort((p, q) => q.size - p.size);
   a.groups = [...by.values()].sort((p, q) => q.size - p.size);
   a.totals = {};
   for (const k of ['safe','caution','danger','unknown']) a.totals[k] = list.reduce((s, d) => s + ((d.totals || {})[k] || 0), 0);
-  for (const k of ['other','unaccounted','cloud','hardlinks','scanned','n_files','n_dirs','n_inacc','duration']) a[k] = list.reduce((s, d) => s + (d[k] || 0), 0);
+  for (const k of ['other','unaccounted','cloud','hardlinks','shared','scanned','n_files','n_dirs','n_inacc','duration']) a[k] = list.reduce((s, d) => s + (d[k] || 0), 0);
   a.duration = Math.round(a.duration * 10) / 10;
   a.disk = list.every(d => d.disk) ? {total:0, used:0, free:0} : null;
   if (a.disk) for (const d of list) for (const k of ['total','used','free']) a.disk[k] += d.disk[k];
@@ -296,7 +296,7 @@ function header(){
   let bar = '';
   if (d){
     const segs = [['safe',t.safe,L.levels.safe],['caution',t.caution,L.levels.caution],['danger',t.danger,R('seg_danger')],
-      ['unknown',t.unknown,L.levels.unknown],['other',D.other+D.unaccounted,R('seg_other')]];
+      ['unknown',t.unknown,L.levels.unknown],['caution',D.shared||0,R('seg_shared')],['other',D.other+D.unaccounted,R('seg_other')]];
     for (const [k,v,l] of segs){ const w = v/d.total*100;
       if (w > 0) bar += `<i style="width:${w}%;background:var(--${k})" title="${esc(l)}: ${fmt(v)}"></i>`; }
   }
@@ -314,6 +314,7 @@ function header(){
     <div class="lead">${R('hero_lead')}</div>
     <div class="big">${t.safe > 0 ? '~'+fmt(t.safe) : fmt(0)}</div>
     <div class="sub">${t.safe > 0 ? '' : R('hero_none')+' '}${t.caution > 0 ? R('hero_sub',{size:fmt(t.caution)}) : ''} ${t.unknown ? R('hero_unknown',{size:fmt(t.unknown)}) : ''}</div>
+    ${(D.shared || 0) >= 100*MB ? `<div class="note">${R('hero_shared',{size:fmt(D.shared)})}</div>` : ''}
     ${d ? `<div class="note">${esc(R('free_line',{used:fmt(d.used), total:fmt(d.total), free:fmt(d.free)}))}</div>
     <div class="diskbar">${bar}</div>` : ''}
     ${P ? (() => { const ds = t.safe - (P.totals?.safe ?? 0), v = {date:when(P.created), used:fmtDelta(usedDelta()), safe:fmtDelta(ds)};
@@ -326,11 +327,13 @@ function header(){
 }
 
 function startBlock(){
-  const top = D.groups.filter(g => g.level==='safe' && !g.inaccessible).sort((a,b) => b.excl-a.excl).slice(0,15).filter(g => g.excl >= 50*MB);
+  // what deleting frees: without files that have hard links in other folders too
+  const free = g => g.excl - (g.shared || 0);
+  const top = D.groups.filter(g => g.level==='safe' && !g.inaccessible).sort((a,b) => free(b)-free(a)).slice(0,15).filter(g => free(g) >= 50*MB);
   if (!top.length) return '';
   // the 5 biggest, the rest on click; one line per item, the instructions open on click (they are also in each card below)
   const SHOWN = 5, rest = top.slice(SHOWN);
-  const li = g => `<li><details><summary><b>${fmt(g.excl)}</b> — ${esc(titleOf(g))}</summary><div class="how">${esc(tx(g.how))}</div></details></li>`;
+  const li = g => `<li><details><summary><b>${fmt(free(g))}</b> — ${esc(titleOf(g))}</summary><div class="how">${esc(tx(g.how))}</div></details></li>`;
   return `<section class="block start"><h2>${R('start_title')}</h2><div class="extra tip">${R('start_tip')}</div><ol>${
     top.slice(0, SHOWN).map(li).join('')}</ol>${rest.length ?
       `<details class="more"><summary>${esc(R('show_more',{n:rest.length}))}</summary><ol start="${SHOWN + 1}">${rest.map(li).join('')}</ol></details>` : ''}</section>`;
@@ -346,7 +349,8 @@ function sinceBlock(){
     if (Math.abs(d) >= BIG) rows.push({d, title:titleOf(g), note:R('since_now',{size:fmt(g.size)}), cls:d > 0 ? 'up' : 'down'});
   }
   for (const g of (D.gone || [])){
-    if ((g.size || 0) >= BIG) rows.push({d:-g.size, title:tx(g.title) + (String(g.key).startsWith('container:') ? R('other_suffix') : ''), note:R('since_gone'), cls:'gone'});
+    if ((g.size || 0) >= BIG) rows.push({d:-g.size, title:tx(g.title) + (String(g.key).startsWith('container:') ? R('other_suffix') : ''),
+      note:g.maybe ? R('since_gone_maybe',{size:fmt(D.unknown_min)}) : R('since_gone'), cls:'gone'});
   }
   rows.sort((a,b) => Math.abs(b.d) - Math.abs(a.d));
   const SHOWN = 5, li = r => `<li><b class="delta ${r.cls}">${esc(fmtDelta(r.d))}</b> — ${esc(r.title)} <span class="dim">(${esc(r.note)})</span></li>`;
@@ -357,8 +361,9 @@ function sinceBlock(){
   const bs = D.baselines || [];
   const pick = bs.length > 1 ? `<label class="extra">${esc(R('since_vs'))} <select data-baseline>${
       bs.map((b, i) => `<option value="${i}"${i === base ? ' selected' : ''}>${esc(R('since_vs_' + b.id))} — ${esc(when(b.previous.created))}</option>`).join('')}</select></label>` : '';
-  const ver = P.version !== D.version
-    ? `<div class="extra">${esc(R('since_version', {v: P.version || R('since_version_old')}))}</div>` : '';
+  // a scan from before 2.4.0 measured sizes another way: that matters more than the knowledge base
+  const ver = P.sizes !== D.sizes ? `<div class="extra warn">${esc(R('since_sizes'))}</div>`
+    : P.version !== D.version ? `<div class="extra">${esc(R('since_version', {v: P.version || R('since_version_old')}))}</div>` : '';
   return `<section class="block since"><h2>${esc(R('since_title',{date:when(P.created)}))}</h2>${pick}${ver}${body}</section>`;
 }
 
@@ -382,6 +387,7 @@ function card(g, maxSize){
   if (g.kind === 'container') note = R(many ? 'note_container_many' : 'note_container_one', {total:fmt(g.members.reduce((s,m) => s+m.total, 0))});
   else if (g.kind === 'unknown' && m0.total > m0.size+MB) note = R('note_unknown', {total:fmt(m0.total), size:fmt(m0.size)});
   else if (g.excl + 100*MB < g.size) note = R('note_nested', {size:fmt(g.size-g.excl)});
+  if ((g.shared || 0) >= 100*MB) note += (note ? ' ' : '') + R('note_shared', {shared:fmt(g.shared), free:fmt(g.excl - g.shared)});
   note = note ? `<div class="extra">${note}</div>` : '';
   const inacc = g.inaccessible ? `<div class="extra warn">${R('inaccessible')}</div>` : '';
   let delta = '';
