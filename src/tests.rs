@@ -502,6 +502,9 @@ fn new_knowledge_base_entries_match() {
     assert_eq!(id("C:\\Users\\x\\AppData\\Local\\SomeApp\\EBWebView", false).as_deref(), Some("webview2_data"));
     assert_eq!(id("C:\\Users\\x\\AppData\\Local\\SomeApp\\EBWebView", true), None);
     assert_eq!(ext_group(".tib"), "backups");
+    // a game Steam is downloading right now is not offered for deletion
+    let dl = id("D:\\SteamLibrary\\steamapps\\downloading", true).expect("steam_downloading");
+    assert_eq!(kb.entries.iter().find(|e| e.id == dl).unwrap().level, "caution");
 }
 
 #[test]

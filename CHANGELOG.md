@@ -5,6 +5,9 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 ## Unreleased
 
 ### Fixed
+- Unfinished Steam downloads (`steamapps\downloading`) are no longer counted as safe to delete: a game Steam
+  is downloading right now lives there, and deleting it makes Steam start over. The card says to cancel
+  unneeded downloads in Steam instead.
 - "Can be freed" no longer counts files that have hard links in other folders too. A package store
   (pnpm, uv, conda `pkgs`) used to show its whole size as safe to delete, but its files are also the
   projects' `node_modules` and `.venv`, so deleting the store alone frees almost nothing. The card and the
