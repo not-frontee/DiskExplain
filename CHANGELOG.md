@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/), versions: [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+- Knowledge base: 4 more entries (559 in all) for game clip recorders: Medal (`C:\Medal`, `Videos\Medal`, #6),
+  Outplayed, Insights Capture and SteelSeries Moments. All are "caution": these are your own videos.
+
 ## 2.4.1 — 2026-12-17
 
 ### Fixed
